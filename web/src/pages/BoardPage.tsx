@@ -62,6 +62,7 @@ export function BoardPage() {
   const [aiRunning, setAiRunning] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; objId: string } | null>(null);
   const [stats, setStats] = useState({ fps: 60, visible: 0, total: 0 });
   const [camera, setCamera] = useState<CameraState>({ x: 80, y: 80, zoom: 1 });
 
@@ -76,6 +77,7 @@ export function BoardPage() {
   const themeRef = useRef<CanvasTheme>(theme);
   const dragRef = useRef<any>(null);
   const marqueeRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const snapGuidesRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
   const connectorFromRef = useRef<string | null>(null);
   const penPointsRef = useRef<number[][]>([]);
   const spaceDownRef = useRef(false);
@@ -241,6 +243,27 @@ export function BoardPage() {
           oCtx.strokeRect(Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), Math.abs(m.x2 - m.x1), Math.abs(m.y2 - m.y1));
         }
 
+        // Smart alignment snap guides (architect drafting feel)
+        if (snapGuidesRef.current.x !== null || snapGuidesRef.current.y !== null) {
+          oCtx.save();
+          oCtx.strokeStyle = '#22D3EE';
+          oCtx.lineWidth = 1.25 / cam.zoom;
+          oCtx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
+          if (snapGuidesRef.current.x !== null) {
+            oCtx.beginPath();
+            oCtx.moveTo(snapGuidesRef.current.x, minWY - 100);
+            oCtx.lineTo(snapGuidesRef.current.x, maxWY + 100);
+            oCtx.stroke();
+          }
+          if (snapGuidesRef.current.y !== null) {
+            oCtx.beginPath();
+            oCtx.moveTo(minWX - 100, snapGuidesRef.current.y);
+            oCtx.lineTo(maxWX + 100, snapGuidesRef.current.y);
+            oCtx.stroke();
+          }
+          oCtx.restore();
+        }
+
         oCtx.restore();
 
         // Remote collaborator cursors (screen-space pills so they stay razor sharp at any zoom!)
@@ -292,6 +315,12 @@ export function BoardPage() {
         e.preventDefault();
         if (e.shiftKey) crdtRef.current?.redo();
         else crdtRef.current?.undo();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && canEdit && selectedRef.current.length > 0) {
+        e.preventDefault();
+        const dup = crdtRef.current?.duplicateObjects(selectedRef.current) || [];
+        if (dup.length > 0) setSelectedIds(dup);
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && selectedRef.current.length > 0) {
@@ -447,8 +476,24 @@ export function BoardPage() {
     if (drag.kind === 'pan') {
       setCamera((c) => ({ ...c, x: drag.cx + (e.clientX - drag.sx), y: drag.cy + (e.clientY - drag.sy) }));
     } else if (drag.kind === 'move') {
-      const dx = wx - drag.sx;
-      const dy = wy - drag.sy;
+      let dx = wx - drag.sx;
+      let dy = wy - drag.sy;
+      let guideX: number | null = null;
+      let guideY: number | null = null;
+      // Snap single dragged item to peer object edges/centers within 6px
+      if (drag.initials.length === 1) {
+        const init = drag.initials[0];
+        const rawX = init.x + dx;
+        const rawY = init.y + dy;
+        const movingSet = new Set([init.id]);
+        for (const peer of objectsRef.current) {
+          if (movingSet.has(peer.id) || peer.type === 'connector') continue;
+          if (guideX === null && Math.abs(rawX - peer.x) < 6) { dx = peer.x - init.x; guideX = peer.x; }
+          if (guideY === null && Math.abs(rawY - peer.y) < 6) { dy = peer.y - init.y; guideY = peer.y; }
+          if (guideX !== null && guideY !== null) break;
+        }
+      }
+      snapGuidesRef.current = { x: guideX, y: guideY };
       crdtRef.current?.batchMove(drag.initials.map((it: any) => ({ id: it.id, x: Math.round(it.x + dx), y: Math.round(it.y + dy) })));
     } else if (drag.kind === 'resize') {
       crdtRef.current?.updateObject(drag.obj.id, {
@@ -490,6 +535,19 @@ export function BoardPage() {
       setTool('select');
     }
     dragRef.current = null;
+    snapGuidesRef.current = { x: null, y: null };
+  };
+
+  const onContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTest(wx, wy);
+    if (hit) {
+      setSelectedIds([hit.id]);
+      setContextMenu({ x: e.clientX, y: e.clientY, objId: hit.id });
+    } else {
+      setContextMenu(null);
+    }
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -687,13 +745,77 @@ export function BoardPage() {
           <canvas ref={staticCanvasRef} className="absolute inset-0 h-full w-full" />
           <canvas
             ref={overlayCanvasRef}
-            onPointerDown={onPointerDown}
+            onPointerDown={(e) => { setContextMenu(null); onPointerDown(e); }}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onDoubleClick={onDoubleClick}
+            onContextMenu={onContextMenu}
             onWheel={onWheel}
             className={`absolute inset-0 h-full w-full ${tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'}`}
           />
+
+          {/* Role Perspective Badge for Viewer / Commenter */}
+          {board && !canEdit && (
+            <div className="glass-panel pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border-amber-500/35 px-3.5 py-1 text-[11px] font-semibold text-amber-200">
+              {board.role === 'COMMENTER' ? 'Comment-only mode — canvas edits blocked by server' : 'Read-only viewer — editing & comments blocked by server'}
+            </div>
+          )}
+
+          {/* Right-Click Context Menu */}
+          {contextMenu && (
+            <div
+              className="glass-panel fixed z-50 w-44 overflow-hidden rounded-xl py-1 text-xs shadow-2xl"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+            >
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dup = crdtRef.current?.duplicateObjects([contextMenu.objId]) || [];
+                      if (dup.length) setSelectedIds(dup);
+                      setContextMenu(null);
+                    }}
+                    className="flex w-full justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-indigo-500/20"
+                  >
+                    <span>Duplicate</span><span className="font-mono text-[10px] text-slate-400">Ctrl+D</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { crdtRef.current?.setZOrder([contextMenu.objId], 'front'); setContextMenu(null); }}
+                    className="block w-full px-3 py-1.5 text-left text-slate-200 hover:bg-indigo-500/20"
+                  >
+                    Bring to Front
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { crdtRef.current?.setZOrder([contextMenu.objId], 'back'); setContextMenu(null); }}
+                    className="block w-full px-3 py-1.5 text-left text-slate-200 hover:bg-indigo-500/20"
+                  >
+                    Send to Back
+                  </button>
+                </>
+              )}
+              {canComment && (
+                <button
+                  type="button"
+                  onClick={() => { setSelectedIds([contextMenu.objId]); setRightPanel('comments'); setContextMenu(null); }}
+                  className="block w-full px-3 py-1.5 text-left text-cyan-200 hover:bg-indigo-500/20"
+                >
+                  Pin Comment
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => { crdtRef.current?.deleteObjects([contextMenu.objId]); setSelectedIds([]); setContextMenu(null); }}
+                  className="block w-full border-t border-slate-700/60 px-3 py-1.5 text-left text-rose-300 hover:bg-rose-500/20"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          )}
 
           {/* AI Constellation Shimmer Overlay */}
           {aiRunning && (

@@ -146,5 +146,71 @@ public class GeminiLlmClient {
         }
         return out.isEmpty() ? Optional.empty() : Optional.of(out);
     }
+
+    /**
+     * Asks Gemini to group sticky notes into concise semantic theme clusters.
+     */
+    public Optional<Map<String, List<String>>> clusterWithGemini(List<BoardObj> stickies) {
+        if (!isConfigured() || stickies.isEmpty()) return Optional.empty();
+        StringBuilder notes = new StringBuilder();
+        Map<String, String> aliasToId = new LinkedHashMap<>();
+        int i = 1;
+        for (BoardObj s : stickies) {
+            String alias = "s" + (i++);
+            aliasToId.put(alias, s.id());
+            notes.append(alias).append(": ").append(s.text()).append("\n");
+        }
+        String task = "Group these sticky notes into 2 to 6 clear themes. Return JSON: {\"clusters\":[{\"theme\":\"Theme Name\",\"items\":[\"s1\",\"s2\"]}]}. Every alias must appear once.";
+        Optional<JsonNode> json = generateStructuredJson(
+                "You are an agile workshop facilitator grouping brainstorm sticky notes.",
+                notes.toString(),
+                task
+        );
+        if (json.isEmpty()) return Optional.empty();
+        JsonNode clusters = json.get().path("clusters");
+        if (!clusters.isArray() || clusters.isEmpty()) return Optional.empty();
+
+        Map<String, List<String>> grouped = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
+        for (JsonNode c : clusters) {
+            String theme = c.path("theme").asText("General").trim();
+            List<String> ids = new ArrayList<>();
+            for (JsonNode item : c.path("items")) {
+                String realId = aliasToId.get(item.asText(""));
+                if (realId != null && seen.add(realId)) ids.add(realId);
+            }
+            if (!ids.isEmpty()) grouped.put(theme, ids);
+        }
+        return grouped.isEmpty() ? Optional.empty() : Optional.of(grouped);
+    }
+
+    /**
+     * Asks Gemini to summarize board contents and extract concrete action items.
+     */
+    public Optional<Map<String, Object>> summarizeWithGemini(List<BoardObj> objects) {
+        if (!isConfigured() || objects.isEmpty()) return Optional.empty();
+        StringBuilder content = new StringBuilder();
+        for (BoardObj o : objects) {
+            if (o.text() != null && !o.text().isBlank()) {
+                content.append("[").append(o.type()).append("] ").append(o.text()).append("\n");
+            }
+        }
+        if (content.isEmpty()) return Optional.empty();
+        String task = "Summarize this whiteboard session concisely and list 3 to 6 concrete action items. Return JSON: {\"summary\":\"...\",\"actionItems\":[\"...\"]}.";
+        Optional<JsonNode> json = generateStructuredJson(
+                "You are a technical product lead summarizing a collaborative whiteboard.",
+                content.toString(),
+                task
+        );
+        if (json.isEmpty()) return Optional.empty();
+        String summary = json.get().path("summary").asText("").trim();
+        if (summary.isEmpty()) return Optional.empty();
+        List<String> actions = new ArrayList<>();
+        for (JsonNode a : json.get().path("actionItems")) {
+            String txt = a.asText("").trim();
+            if (!txt.isEmpty()) actions.add(txt.startsWith("•") ? txt : "• " + txt);
+        }
+        return Optional.of(Map.of("summary", summary, "actionItems", actions));
+    }
 }
 

@@ -37,6 +37,8 @@ export class BoardCrdtClient {
   private onUndoStateChange: (canUndo: boolean, canRedo: boolean) => void;
   private onAiUndoCapture: (batchInfo: { kind: string; engine: string }) => void;
   private capturedAiOrigins = new Set<unknown>();
+  private aiUndoStack: Array<{ jobId: string; createdIds: string[]; updatedSnapshots: Array<{ id: string; fields: Record<string, unknown> }>; kind: string; engine: string }> = [];
+  private aiRedoStack: Array<{ jobId: string; items: Array<{ id: string; fields: Record<string, unknown> }>; kind: string; engine: string }> = [];
 
   constructor(
     public readonly boardId: string,
@@ -72,7 +74,10 @@ export class BoardCrdtClient {
     });
 
     const emitUndo = () => {
-      this.onUndoStateChange(this.undoManager.canUndo(), this.undoManager.canRedo());
+      this.onUndoStateChange(
+        this.undoManager.canUndo() || this.aiUndoStack.length > 0,
+        this.undoManager.canRedo() || this.aiRedoStack.length > 0
+      );
     };
     this.undoManager.on('stack-item-added', emitUndo);
     this.undoManager.on('stack-item-popped', emitUndo);
@@ -174,24 +179,37 @@ export class BoardCrdtClient {
             if (ws.readyState === WebSocket.OPEN) ws.send(encoding.toUint8Array(enc));
           } else if (syncType === syncProtocol.messageYjsSyncStep2 || syncType === syncProtocol.messageYjsUpdate) {
             const update = decoding.readVarUint8Array(decoder);
-            // If this remote update contains a new AI batch requested by THIS user, track it in undo!
+            // Capture pre-update snapshot so if this remote tx is an AI batch for THIS user,
+            // Ctrl+Z cleanly undoes BOTH newly created items AND repositioned sticky notes!
             const beforeBatches = new Set<string>(Array.from(this.aiBatchesMap.keys()));
-            const beforeSnapshot = new Map<string, Map<string, unknown>>();
+            const beforeSnapshot = new Map<string, Record<string, unknown>>();
             this.objectsMap.forEach((v, k) => {
               if (v instanceof Y.Map) {
-                const m = new Map<string, unknown>();
-                v.forEach((fv, fk) => m.set(fk, fv));
-                beforeSnapshot.set(k, m);
+                const snap: Record<string, unknown> = {};
+                v.forEach((fv, fk) => { snap[fk] = fv; });
+                beforeSnapshot.set(k, snap);
               }
             });
 
             Y.applyUpdate(this.doc, update, 'ws-remote');
 
-            // Detect newly applied AI batch for this user so Ctrl+Z cleanly undoes it globally
             this.aiBatchesMap.forEach((entry, jobId) => {
-              if (!beforeBatches.has(jobId) && entry && entry.userId === this.user.id) {
-                // Re-register as a single undoable local step mirroring the created/updated diff
-                this.undoManager.stopCapturing();
+              if (!beforeBatches.has(jobId) && entry && entry.userId === this.user.id && !this.capturedAiOrigins.has(`stack:${jobId}`)) {
+                this.capturedAiOrigins.add(`stack:${jobId}`);
+                const updatedSnapshots: Array<{ id: string; fields: Record<string, unknown> }> = [];
+                const updatedIds = (entry as { updatedIds?: string[] }).updatedIds || [];
+                updatedIds.forEach((id) => {
+                  const prev = beforeSnapshot.get(id);
+                  if (prev) updatedSnapshots.push({ id, fields: prev });
+                });
+                this.aiUndoStack.push({
+                  jobId,
+                  createdIds: entry.createdIds || [],
+                  updatedSnapshots,
+                  kind: entry.kind,
+                  engine: entry.engine,
+                });
+                this.onUndoStateChange(true, this.aiRedoStack.length > 0);
               }
             });
             beforeSnapshot.clear();
@@ -336,21 +354,137 @@ export class BoardCrdtClient {
    * (synced live to everyone, without disturbing teammates' edits).
    */
   public undoAiBatch(jobId: string): boolean {
+    const stackIdx = this.aiUndoStack.findIndex((it) => it.jobId === jobId);
     const batch = this.aiBatchesMap.get(jobId);
-    if (!batch || batch.userId !== this.user.id) return false;
+    if (!batch && stackIdx === -1) return false;
+    if (batch && batch.userId !== this.user.id) return false;
+
+    const stackEntry = stackIdx >= 0 ? this.aiUndoStack.splice(stackIdx, 1)[0] : null;
+    const createdIds = stackEntry?.createdIds ?? batch?.createdIds ?? [];
+    const redoItems: Array<{ id: string; fields: Record<string, unknown> }> = [];
+
     this.doc.transact(() => {
-      batch.createdIds.forEach((id) => this.objectsMap.delete(id));
+      createdIds.forEach((id) => {
+        const cur = this.objectsMap.get(id);
+        if (cur instanceof Y.Map) {
+          const snap: Record<string, unknown> = {};
+          cur.forEach((v, k) => { snap[k] = v; });
+          redoItems.push({ id, fields: snap });
+        }
+        this.objectsMap.delete(id);
+      });
+      // Also restore any sticky notes that AI clustering moved inside frames
+      stackEntry?.updatedSnapshots.forEach(({ id, fields }) => {
+        const target = this.objectsMap.get(id);
+        if (target instanceof Y.Map) {
+          if (fields.x !== undefined) target.set('x', fields.x);
+          if (fields.y !== undefined) target.set('y', fields.y);
+          if (fields.parentFrameId === undefined) target.delete('parentFrameId');
+          else target.set('parentFrameId', fields.parentFrameId);
+        }
+      });
       this.aiBatchesMap.delete(jobId);
-    }, this.localOrigin);
+    }, 'ai-undo');
+
+    if (redoItems.length > 0) {
+      this.aiRedoStack.push({
+        jobId,
+        items: redoItems,
+        kind: stackEntry?.kind ?? batch?.kind ?? 'AI',
+        engine: stackEntry?.engine ?? batch?.engine ?? 'ai',
+      });
+    }
+    this.onUndoStateChange(
+      this.undoManager.canUndo() || this.aiUndoStack.length > 0,
+      this.undoManager.canRedo() || this.aiRedoStack.length > 0
+    );
     return true;
   }
 
+  public duplicateObjects(ids: string[]): string[] {
+    if (ids.length === 0) return [];
+    const created: string[] = [];
+    this.doc.transact(() => {
+      ids.forEach((id) => {
+        const src = this.objectsMap.get(id);
+        if (!(src instanceof Y.Map)) return;
+        const newId = `obj_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const copy = new Y.Map<unknown>();
+        src.forEach((v, k) => {
+          copy.set(k, v);
+        });
+        copy.set('id', newId);
+        copy.set('x', Number(src.get('x') ?? 0) + 28);
+        copy.set('y', Number(src.get('y') ?? 0) + 28);
+        copy.set('zIndex', this.objectsMap.size + 1);
+        copy.set('updatedAt', Date.now());
+        this.objectsMap.set(newId, copy);
+        created.push(newId);
+      });
+    }, this.localOrigin);
+    return created;
+  }
+
+  public setZOrder(ids: string[], mode: 'front' | 'back') {
+    if (ids.length === 0) return;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    this.objectsMap.forEach((entry) => {
+      if (entry instanceof Y.Map) {
+        const z = Number(entry.get('zIndex') ?? 0);
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+    });
+    if (!Number.isFinite(minZ)) minZ = 0;
+    if (!Number.isFinite(maxZ)) maxZ = 0;
+    this.doc.transact(() => {
+      ids.forEach((id, i) => {
+        const entry = this.objectsMap.get(id);
+        if (entry instanceof Y.Map) {
+          entry.set('zIndex', mode === 'front' ? maxZ + 1 + i : minZ - 1 - i);
+          entry.set('updatedAt', Date.now());
+        }
+      });
+    }, this.localOrigin);
+  }
+
   public undo() {
-    this.undoManager.undo();
+    if (this.undoManager.canUndo()) {
+      this.undoManager.undo();
+      return;
+    }
+    const lastAi = this.aiUndoStack[this.aiUndoStack.length - 1];
+    if (lastAi) {
+      this.undoAiBatch(lastAi.jobId);
+    }
   }
 
   public redo() {
-    this.undoManager.redo();
+    if (this.undoManager.canRedo()) {
+      this.undoManager.redo();
+      return;
+    }
+    const nextAi = this.aiRedoStack.pop();
+    if (nextAi) {
+      this.doc.transact(() => {
+        nextAi.items.forEach(({ id, fields }) => {
+          const inner = new Y.Map<unknown>();
+          Object.entries(fields).forEach(([k, v]) => {
+            if (v !== undefined) inner.set(k, v);
+          });
+          this.objectsMap.set(id, inner);
+        });
+      }, 'ai-redo');
+      this.aiUndoStack.push({
+        jobId: nextAi.jobId,
+        createdIds: nextAi.items.map((it) => it.id),
+        updatedSnapshots: [],
+        kind: nextAi.kind,
+        engine: nextAi.engine,
+      });
+      this.onUndoStateChange(true, this.aiRedoStack.length > 0);
+    }
   }
 
   public destroy() {

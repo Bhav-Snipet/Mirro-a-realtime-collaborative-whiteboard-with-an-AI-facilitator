@@ -35,12 +35,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then((res) => {
         setUser(res.data.user);
         localStorage.setItem('mirro_user', JSON.stringify(res.data.user));
+        if (res.data.user?.isDeveloper) {
+          localStorage.setItem('mirro_dev_token', token);
+        }
       })
-      .catch(() => {
-        localStorage.removeItem('mirro_token');
-        localStorage.removeItem('mirro_user');
-        setToken(null);
-        setUser(null);
+      .catch((err) => {
+        // Only clear session on explicit auth rejection (401/403).
+        // Never kick a developer or user out during API shutdown, restarts, or network blips!
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('mirro_token');
+          localStorage.removeItem('mirro_user');
+          localStorage.removeItem('mirro_dev_token');
+          setToken(null);
+          setUser(null);
+        }
       })
       .finally(() => setLoading(false));
   }, [token]);

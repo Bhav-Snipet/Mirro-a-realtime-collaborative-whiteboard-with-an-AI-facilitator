@@ -303,6 +303,23 @@ export function DevObservatoryPage() {
           </div>
         </div>
 
+        {/* Persistent Lifecycle Status Banner — stays active even during shutdown/maintenance */}
+        {lifecycle.status !== 'ACTIVE' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/45 bg-amber-950/50 px-4 py-3 text-xs text-amber-100">
+            <div>
+              <strong className="text-amber-300">Platform is currently {lifecycle.mode.replace(/_/g, ' ')}</strong> for regular users. Your Developer Observatory &amp; session stay active and unlocked.
+            </div>
+            <button
+              type="button"
+              disabled={savingLifecycle}
+              onClick={() => void applyLifecycle('ACTIVE')}
+              className="shrink-0 rounded-xl bg-emerald-600 px-3.5 py-1.5 font-bold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              Resume Online
+            </button>
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3">
           {[

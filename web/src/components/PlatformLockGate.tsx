@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Wrench, RefreshCw, ShieldAlert, Clock } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 interface LifecycleState {
   status: 'ACTIVE' | 'PAUSED';
@@ -12,13 +13,16 @@ interface LifecycleState {
 }
 
 /**
- * Heaven4-inspired global maintenance / update / hotfix lock gate.
- * Keeps /dev unlocked so developers can run diagnostics and resume the platform anytime.
+ * Global maintenance / update / hotfix / shutdown lock gate.
+ * - Logged-in developers bypass this gate on EVERY route (including /dev, /dashboard, /boards/*).
+ * - /login stays reachable so a developer can always sign back in even while the platform is paused
+ *   or shut down (regular users see the lock screen immediately after signing in).
  */
 export function PlatformLockGate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LifecycleState | null>(null);
   const [checking, setChecking] = useState(false);
   const location = useLocation();
+  const { user } = useAuth();
 
   const check = async () => {
     setChecking(true);
@@ -26,7 +30,7 @@ export function PlatformLockGate({ children }: { children: React.ReactNode }) {
       const res = await api.get('/platform/status');
       setState(res.data);
     } catch {
-      // If API unreachable momentarily, avoid locking users out prematurely
+      // If API is restarting or temporarily unreachable, avoid kicking out active users/devs
     } finally {
       setChecking(false);
     }
@@ -44,9 +48,23 @@ export function PlatformLockGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isDevRoute = location.pathname.startsWith('/dev');
-  const isPaused = state && state.status !== 'ACTIVE' && !isDevRoute;
+  const isLoginRoute = location.pathname.startsWith('/login');
+  const isDeveloper = Boolean(user?.isDeveloper);
+  const isPaused = state && state.status !== 'ACTIVE' && !isDevRoute && !isLoginRoute && !isDeveloper;
 
-  if (!isPaused) return <>{children}</>;
+  if (!isPaused) {
+    return (
+      <>
+        {state && state.status !== 'ACTIVE' && isLoginRoute && (
+          <div className="fixed inset-x-0 top-0 z-50 border-b border-amber-500/35 bg-amber-950/90 px-4 py-2 text-center text-xs font-medium text-amber-200 backdrop-blur">
+            {state.publicTitle} — {state.publicMessage}
+            {state.resumeEstimate ? ` (Est. resume: ${state.resumeEstimate})` : ''}
+          </div>
+        )}
+        {children}
+      </>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#070B14] p-6 text-slate-100">

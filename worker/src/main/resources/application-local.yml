@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mirro}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:password}
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 3
+
+mirro:
+  worker:
+    api-internal-url: ${API_INTERNAL_URL:http://localhost:8090}
+    sync-internal-url: ${SYNC_INTERNAL_URL:http://localhost:4001}
+

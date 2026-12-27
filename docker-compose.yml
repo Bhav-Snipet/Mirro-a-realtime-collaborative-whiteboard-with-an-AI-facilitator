@@ -1,0 +1,150 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mirro-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mirro}
+      POSTGRES_USER: ${POSTGRES_USER:-mirro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mirro_local_dev_pw}
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - mirro_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mirro} -d ${POSTGRES_DB:-mirro}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: mirro-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: mirro-api
+    environment:
+      SERVER_PORT: 8090
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-mirro}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mirro}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-mirro_local_dev_pw}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-key-please-override-in-production-32bytes!}
+      INTERNAL_KEY: ${INTERNAL_KEY:-dev-only-internal-service-key-override-in-prod}
+      EVAL_MODE: ${EVAL_MODE:-false}
+      DEV_MODE: ${DEV_MODE:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      SYNC_INTERNAL_URL: http://sync-1:4001
+      SYNC_PEER_URLS: http://sync-1:4001,http://sync-2:4002
+      REDIS_URL: redis://redis:6379
+      ENABLE_EMBEDDED_WORKER: ${ENABLE_EMBEDDED_WORKER:-false}
+    ports:
+      - "${API_PORT:-8090}:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  sync-1:
+    build:
+      context: ./sync
+      dockerfile: Dockerfile
+    container_name: mirro-sync-1
+    environment:
+      PORT: 4001
+      INSTANCE_ID: sync-1
+      DATABASE_URL: postgres://${POSTGRES_USER:-mirro}:${POSTGRES_PASSWORD:-mirro_local_dev_pw}@postgres:5432/${POSTGRES_DB:-mirro}
+      REDIS_URL: redis://redis:6379
+      API_INTERNAL_URL: http://api:8090
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-key-please-override-in-production-32bytes!}
+      INTERNAL_KEY: ${INTERNAL_KEY:-dev-only-internal-service-key-override-in-prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  sync-2:
+    build:
+      context: ./sync
+      dockerfile: Dockerfile
+    container_name: mirro-sync-2
+    environment:
+      PORT: 4002
+      INSTANCE_ID: sync-2
+      DATABASE_URL: postgres://${POSTGRES_USER:-mirro}:${POSTGRES_PASSWORD:-mirro_local_dev_pw}@postgres:5432/${POSTGRES_DB:-mirro}
+      REDIS_URL: redis://redis:6379
+      API_INTERNAL_URL: http://api:8090
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-key-please-override-in-production-32bytes!}
+      INTERNAL_KEY: ${INTERNAL_KEY:-dev-only-internal-service-key-override-in-prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    container_name: mirro-worker
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-mirro}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mirro}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-mirro_local_dev_pw}
+      API_INTERNAL_URL: http://api:8090
+      # Deliberately targets sync-2 while API targets sync-1 to exercise Redis relay!
+      SYNC_INTERNAL_URL: http://sync-2:4002
+      INTERNAL_KEY: ${INTERNAL_KEY:-dev-only-internal-service-key-override-in-prod}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      sync-2:
+        condition: service_started
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_WS_URL: /ws
+        VITE_DEV_MODE: ${DEV_MODE:-true}
+    container_name: mirro-web
+    ports:
+      - "${APP_PORT:-3000}:80"
+    depends_on:
+      - api
+      - sync-1
+      - sync-2
+
+volumes:
+  mirro_pgdata:
+

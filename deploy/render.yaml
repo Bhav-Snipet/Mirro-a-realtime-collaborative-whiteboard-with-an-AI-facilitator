@@ -1,0 +1,75 @@
+services:
+  - type: web
+    name: mirro-api
+    runtime: docker
+    rootDir: api
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8090"
+      - key: EVAL_MODE
+        value: "true"
+      - key: DEV_MODE
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INTERNAL_KEY
+        generateValue: true
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SYNC_INTERNAL_URL
+        sync: false
+      - key: SYNC_PEER_URLS
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+
+  - type: web
+    name: mirro-sync-1
+    runtime: docker
+    rootDir: sync
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "4001"
+      - key: INSTANCE_ID
+        value: sync-1
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: API_INTERNAL_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_KEY
+        sync: false
+
+  - type: web
+    name: mirro-sync-2
+    runtime: docker
+    rootDir: sync
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "4002"
+      - key: INSTANCE_ID
+        value: sync-2
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: API_INTERNAL_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_KEY
+        sync: false
+

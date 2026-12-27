@@ -1,0 +1,877 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import RBush from 'rbush';
+import toast from 'react-hot-toast';
+import {
+  MousePointer2, Hand, StickyNote, Square, Circle, Type, MoveRight, Frame, Pencil,
+  Undo2, Redo2, Sparkles, MessageSquare, History, Download, LayoutTemplate, Share2,
+  Mic, ArrowLeft, ZoomIn, ZoomOut, Maximize2, Trash2, Wifi, WifiOff, Palette, Zap,
+  Keyboard, X,
+} from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { BoardDto, BoardObject, CameraState, CanvasTheme, RemoteCursor, ToolType } from '@/types';
+import { BoardCrdtClient, ConnectionStatus } from '@/board/crdtClient';
+import { drawObjectPrimitive, roundRect } from '@/board/export';
+import { AiPanel } from '@/board/AiPanel';
+import { CommentsPanel } from '@/board/CommentsPanel';
+import { HistoryDialog } from '@/board/HistoryDialog';
+import { ExportDialog, ShareDialog, TemplatesDialog } from '@/board/Dialogs';
+import { VoiceStickyModal } from '@/board/VoiceStickyModal';
+import { Minimap } from '@/board/Minimap';
+import { STICKY_PALETTE, SHAPE_PALETTE } from '@/lib/contrast';
+import { NotificationBell } from '@/components/NotificationBell';
+
+interface SpatialEntry {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  obj: BoardObject;
+}
+
+const TOOL_ITEMS: Array<{ id: ToolType; label: string; icon: any; shortcut: string }> = [
+  { id: 'select', label: 'Select', icon: MousePointer2, shortcut: 'V' },
+  { id: 'pan', label: 'Pan', icon: Hand, shortcut: 'H' },
+  { id: 'sticky', label: 'Sticky Note', icon: StickyNote, shortcut: 'S' },
+  { id: 'rect', label: 'Rectangle', icon: Square, shortcut: 'R' },
+  { id: 'ellipse', label: 'Ellipse', icon: Circle, shortcut: 'O' },
+  { id: 'text', label: 'Text', icon: Type, shortcut: 'T' },
+  { id: 'connector', label: 'Connector', icon: MoveRight, shortcut: 'C' },
+  { id: 'frame', label: 'Frame', icon: Frame, shortcut: 'F' },
+  { id: 'pen', label: 'Pen', icon: Pencil, shortcut: 'P' },
+];
+
+export function BoardPage() {
+  const { boardId } = useParams<{ boardId: string }>();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [board, setBoard] = useState<BoardDto | null>(null);
+  const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [objects, setObjects] = useState<BoardObject[]>([]);
+  const [cursors, setCursors] = useState<RemoteCursor[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [tool, setTool] = useState<ToolType>('select');
+  const [theme, setTheme] = useState<CanvasTheme>('blueprint');
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [commentsRev, setCommentsRev] = useState(0);
+  const [rightPanel, setRightPanel] = useState<'none' | 'ai' | 'comments'>('none');
+  const [modal, setModal] = useState<'none' | 'history' | 'export' | 'templates' | 'share' | 'voice' | 'shortcuts'>('none');
+  const [aiRunning, setAiRunning] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [stats, setStats] = useState({ fps: 60, visible: 0, total: 0 });
+  const [camera, setCamera] = useState<CameraState>({ x: 80, y: 80, zoom: 1 });
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const staticCanvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const crdtRef = useRef<BoardCrdtClient | null>(null);
+  const objectsRef = useRef<BoardObject[]>([]);
+  const cameraRef = useRef<CameraState>(camera);
+  const selectedRef = useRef<string[]>(selectedIds);
+  const cursorsRef = useRef<RemoteCursor[]>(cursors);
+  const themeRef = useRef<CanvasTheme>(theme);
+  const dragRef = useRef<any>(null);
+  const marqueeRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const connectorFromRef = useRef<string | null>(null);
+  const penPointsRef = useRef<number[][]>([]);
+  const spaceDownRef = useRef(false);
+  const rtreeRef = useRef<RBush<SpatialEntry>>(new RBush<SpatialEntry>());
+  const frameCountRef = useRef({ frames: 0, lastTs: performance.now() });
+
+  cameraRef.current = camera;
+  selectedRef.current = selectedIds;
+  cursorsRef.current = cursors;
+  themeRef.current = theme;
+
+  const canEdit = board?.role === 'OWNER' || board?.role === 'EDITOR';
+  const canComment = canEdit || board?.role === 'COMMENTER';
+  const isOwner = board?.role === 'OWNER';
+
+  // Fetch board metadata & role
+  useEffect(() => {
+    if (!boardId) return;
+    api.get(`/boards/${boardId}`)
+      .then((res) => {
+        setBoard(res.data);
+        if (res.data.canvasTheme) setTheme(res.data.canvasTheme);
+      })
+      .catch(() => {
+        toast.error('Board not found or access denied');
+        navigate('/dashboard');
+      });
+  }, [boardId, navigate]);
+
+  // Connect Yjs CRDT + IndexedDB + WebSocket
+  useEffect(() => {
+    if (!boardId || !user || !board) return;
+    const client = new BoardCrdtClient(boardId, user, board.role, {
+      onObjectsChange: (list) => {
+        objectsRef.current = list;
+        // Rebuild R-Tree spatial index in O(n log n) only when doc mutates
+        const tree = new RBush<SpatialEntry>();
+        const entries: SpatialEntry[] = list.map((o) => ({
+          minX: Math.min(o.x, o.x + (o.w || 40)),
+          minY: Math.min(o.y, o.y + (o.h || 40)),
+          maxX: Math.max(o.x, o.x + (o.w || 40)) + 20,
+          maxY: Math.max(o.y, o.y + (o.h || 40)) + 20,
+          obj: o,
+        }));
+        tree.load(entries);
+        rtreeRef.current = tree;
+        setObjects(list);
+      },
+      onStatusChange: setStatus,
+      onCursorsChange: setCursors,
+      onCommentsRevChange: setCommentsRev,
+      onUndoStateChange: (u, r) => { setCanUndo(u); setCanRedo(r); },
+      onAiUndoCapture: (info) => toast.success(`AI ${info.kind.toLowerCase()} landed (${info.engine}) — synced live!`),
+    });
+    crdtRef.current = client;
+    return () => {
+      client.destroy();
+      crdtRef.current = null;
+    };
+  }, [boardId, user, board?.id, board?.role]);
+
+  // Dual-layer Canvas Render Loop (static cached objects + dynamic interactive overlay)
+  useEffect(() => {
+    let rafId = 0;
+    const draw = () => {
+      const container = containerRef.current;
+      const sCanvas = staticCanvasRef.current;
+      const oCanvas = overlayCanvasRef.current;
+      if (container && sCanvas && oCanvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        if (sCanvas.width !== cw * dpr || sCanvas.height !== ch * dpr) {
+          sCanvas.width = cw * dpr;
+          sCanvas.height = ch * dpr;
+          oCanvas.width = cw * dpr;
+          oCanvas.height = ch * dpr;
+        }
+
+        const cam = cameraRef.current;
+        const th = themeRef.current;
+        const sCtx = sCanvas.getContext('2d')!;
+        sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Background fill + infinite dot grid
+        sCtx.fillStyle = th === 'paper' ? '#FAF8F5' : th === 'slate' ? '#1E293B' : '#0B1120';
+        sCtx.fillRect(0, 0, cw, ch);
+
+        const gridStep = Math.max(16, 28 * cam.zoom);
+        const offsetX = ((cam.x % gridStep) + gridStep) % gridStep;
+        const offsetY = ((cam.y % gridStep) + gridStep) % gridStep;
+        sCtx.fillStyle = th === 'paper' ? 'rgba(100,116,139,0.28)' : 'rgba(148,163,184,0.20)';
+        for (let gx = offsetX; gx < cw; gx += gridStep) {
+          for (let gy = offsetY; gy < ch; gy += gridStep) {
+            sCtx.fillRect(gx, gy, 1.5, 1.5);
+          }
+        }
+
+        // Spatial R-Tree Viewport Culling!
+        const minWX = -cam.x / cam.zoom - 120;
+        const minWY = -cam.y / cam.zoom - 120;
+        const maxWX = (cw - cam.x) / cam.zoom + 120;
+        const maxWY = (ch - cam.y) / cam.zoom + 120;
+        const hits = rtreeRef.current.search({ minX: minWX, minY: minWY, maxX: maxWX, maxY: maxWY });
+        const allMap = new Map(objectsRef.current.map((o) => [o.id, o]));
+
+        // Include connectors attached to visible shapes
+        const visibleSet = new Set(hits.map((h) => h.obj));
+        objectsRef.current.forEach((o) => {
+          if (o.type === 'connector' && (o.fromId || o.toId)) {
+            visibleSet.add(o);
+          }
+        });
+        const visible = Array.from(visibleSet).sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+
+        sCtx.save();
+        sCtx.translate(cam.x, cam.y);
+        sCtx.scale(cam.zoom, cam.zoom);
+        for (const obj of visible) {
+          drawObjectPrimitive(sCtx, obj, allMap, th, cam.zoom);
+        }
+        sCtx.restore();
+
+        // Foreground Interactive Overlay Canvas (selections, resize handles, marquee, live pen, remote cursors)
+        const oCtx = oCanvas.getContext('2d')!;
+        oCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        oCtx.clearRect(0, 0, cw, ch);
+        oCtx.save();
+        oCtx.translate(cam.x, cam.y);
+        oCtx.scale(cam.zoom, cam.zoom);
+
+        const selSet = new Set(selectedRef.current);
+        for (const obj of visible) {
+          if (selSet.has(obj.id)) {
+            oCtx.strokeStyle = '#6366F1';
+            oCtx.lineWidth = 2 / cam.zoom;
+            oCtx.strokeRect(obj.x - 3, obj.y - 3, (obj.w || 40) + 6, (obj.h || 40) + 6);
+            // Resize handle
+            const hs = 9 / cam.zoom;
+            oCtx.fillStyle = '#FFFFFF';
+            oCtx.fillRect(obj.x + obj.w - hs / 2, obj.y + obj.h - hs / 2, hs, hs);
+            oCtx.strokeRect(obj.x + obj.w - hs / 2, obj.y + obj.h - hs / 2, hs, hs);
+          }
+        }
+
+        // In-progress freehand stroke
+        if (penPointsRef.current.length > 1) {
+          oCtx.strokeStyle = '#818CF8';
+          oCtx.lineWidth = 3;
+          oCtx.lineCap = 'round';
+          oCtx.beginPath();
+          penPointsRef.current.forEach((pt, idx) => (idx === 0 ? oCtx.moveTo(pt[0], pt[1]) : oCtx.lineTo(pt[0], pt[1])));
+          oCtx.stroke();
+        }
+
+        // Drag marquee box
+        if (marqueeRef.current) {
+          const m = marqueeRef.current;
+          oCtx.fillStyle = 'rgba(99, 102, 241, 0.14)';
+          oCtx.strokeStyle = '#818CF8';
+          oCtx.lineWidth = 1.5 / cam.zoom;
+          oCtx.fillRect(Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), Math.abs(m.x2 - m.x1), Math.abs(m.y2 - m.y1));
+          oCtx.strokeRect(Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), Math.abs(m.x2 - m.x1), Math.abs(m.y2 - m.y1));
+        }
+
+        oCtx.restore();
+
+        // Remote collaborator cursors (screen-space pills so they stay razor sharp at any zoom!)
+        for (const c of cursorsRef.current) {
+          const sx = c.x * cam.zoom + cam.x;
+          const sy = c.y * cam.zoom + cam.y;
+          oCtx.save();
+          oCtx.translate(sx, sy);
+          oCtx.fillStyle = c.color;
+          oCtx.beginPath();
+          oCtx.moveTo(0, 0);
+          oCtx.lineTo(0, 15);
+          oCtx.lineTo(5, 11);
+          oCtx.lineTo(11, 12);
+          oCtx.closePath();
+          oCtx.fill();
+          oCtx.font = '600 11px Inter, sans-serif';
+          const tw = oCtx.measureText(c.name).width + 12;
+          roundRect(oCtx, 8, 12, tw, 20, 6);
+          oCtx.fill();
+          oCtx.fillStyle = '#FFFFFF';
+          oCtx.textBaseline = 'middle';
+          oCtx.fillText(c.name, 14, 22);
+          oCtx.restore();
+        }
+
+        // FPS & culled object counter (sampled ~2x/sec)
+        frameCountRef.current.frames++;
+        const now = performance.now();
+        if (now - frameCountRef.current.lastTs >= 500) {
+          const fps = Math.round((frameCountRef.current.frames * 1000) / (now - frameCountRef.current.lastTs));
+          setStats({ fps, visible: hits.length, total: objectsRef.current.length });
+          frameCountRef.current.frames = 0;
+          frameCountRef.current.lastTs = now;
+        }
+      }
+      rafId = requestAnimationFrame(draw);
+    };
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (editingId || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'Space') { spaceDownRef.current = true; return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) crdtRef.current?.redo();
+        else crdtRef.current?.undo();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && selectedRef.current.length > 0) {
+        crdtRef.current?.deleteObjects(selectedRef.current);
+        setSelectedIds([]);
+        return;
+      }
+      if (e.key === '?') { setModal((m) => (m === 'shortcuts' ? 'none' : 'shortcuts')); return; }
+      const map: Record<string, ToolType> = { v: 'select', h: 'pan', s: 'sticky', r: 'rect', o: 'ellipse', t: 'text', c: 'connector', f: 'frame', p: 'pen' };
+      const mapped = map[e.key.toLowerCase()];
+      if (mapped) setTool(mapped);
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') spaceDownRef.current = false; };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [canEdit, editingId]);
+
+  const screenToWorld = (clientX: number, clientY: number) => {
+    const rect = overlayCanvasRef.current!.getBoundingClientRect();
+    const cam = cameraRef.current;
+    return {
+      x: (clientX - rect.left - cam.x) / cam.zoom,
+      y: (clientY - rect.top - cam.y) / cam.zoom,
+    };
+  };
+
+  const hitTest = (wx: number, wy: number): BoardObject | null => {
+    const hits = rtreeRef.current.search({ minX: wx - 2, minY: wy - 2, maxX: wx + 2, maxY: wy + 2 });
+    const sorted = hits.map((h) => h.obj).sort((a, b) => (b.zIndex ?? 0) - (a.zIndex ?? 0));
+    for (const o of sorted) {
+      if (wx >= o.x && wx <= o.x + (o.w || 40) && wy >= o.y && wy <= o.y + (o.h || 40)) {
+        return o;
+      }
+    }
+    return null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (editingId) return;
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY);
+
+    // Panning via Pan tool, middle mouse, or Space+drag
+    if (tool === 'pan' || e.button === 1 || spaceDownRef.current) {
+      dragRef.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, cx: camera.x, cy: camera.y };
+      return;
+    }
+
+    if (!canEdit) {
+      dragRef.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, cx: camera.x, cy: camera.y };
+      return;
+    }
+
+    if (tool === 'pen') {
+      penPointsRef.current = [[wx, wy]];
+      dragRef.current = { kind: 'pen' };
+      return;
+    }
+
+    if (tool === 'connector') {
+      const hit = hitTest(wx, wy);
+      if (hit) {
+        if (!connectorFromRef.current) {
+          connectorFromRef.current = hit.id;
+          toast('Click target shape to complete connector', { id: 'conn-hint' });
+        } else if (connectorFromRef.current !== hit.id) {
+          crdtRef.current?.createObject({
+            type: 'connector',
+            x: wx,
+            y: wy,
+            w: 60,
+            h: 20,
+            text: '',
+            color: '#818CF8',
+            fromId: connectorFromRef.current,
+            toId: hit.id,
+            zIndex: 1,
+          });
+          connectorFromRef.current = null;
+          setTool('select');
+        }
+      }
+      return;
+    }
+
+    // Creation tools
+    if (tool !== 'select') {
+      const defaults: Record<string, Partial<BoardObject>> = {
+        sticky: { w: 200, h: 150, text: 'New idea…', color: STICKY_PALETTE[Math.floor(Math.random() * STICKY_PALETTE.length)].hex },
+        rect: { w: 180, h: 90, text: 'Component', color: '#4F46E5', strokeColor: '#A5B4FC' },
+        ellipse: { w: 150, h: 80, text: 'Client', color: '#0E7490', strokeColor: '#67E8F9' },
+        text: { w: 220, h: 40, text: 'Double-click to edit', color: 'transparent', fontSize: 18 },
+        frame: { w: 420, h: 280, text: 'Frame Section', color: 'rgba(99,102,241,0.10)', zIndex: 0 },
+      };
+      const d = defaults[tool] || { w: 160, h: 90, text: '' };
+      const id = crdtRef.current?.createObject({
+        type: tool as any,
+        x: Math.round(wx - (d.w || 160) / 2),
+        y: Math.round(wy - (d.h || 90) / 2),
+        w: d.w || 160,
+        h: d.h || 90,
+        text: d.text,
+        color: d.color,
+        strokeColor: d.strokeColor,
+        fontSize: d.fontSize,
+        zIndex: d.zIndex,
+      });
+      if (id) setSelectedIds([id]);
+      setTool('select');
+      return;
+    }
+
+    // Check resize handle on selected object first
+    if (selectedIds.length === 1) {
+      const selObj = objects.find((o) => o.id === selectedIds[0]);
+      if (selObj) {
+        const hx = selObj.x + selObj.w;
+        const hy = selObj.y + selObj.h;
+        if (Math.hypot(wx - hx, wy - hy) < 14 / camera.zoom) {
+          dragRef.current = { kind: 'resize', obj: selObj, startW: selObj.w, startH: selObj.h, sx: wx, sy: wy };
+          return;
+        }
+      }
+    }
+
+    const hit = hitTest(wx, wy);
+    if (hit) {
+      const nextSel = e.shiftKey
+        ? (selectedIds.includes(hit.id) ? selectedIds.filter((i) => i !== hit.id) : [...selectedIds, hit.id])
+        : (selectedIds.includes(hit.id) ? selectedIds : [hit.id]);
+      setSelectedIds(nextSel);
+      const initials = nextSel
+        .map((id) => objects.find((o) => o.id === id))
+        .filter((o): o is BoardObject => Boolean(o))
+        .map((o) => ({ id: o.id, x: o.x, y: o.y }));
+      dragRef.current = { kind: 'move', sx: wx, sy: wy, initials };
+    } else {
+      if (!e.shiftKey) setSelectedIds([]);
+      marqueeRef.current = { x1: wx, y1: wy, x2: wx, y2: wy };
+      dragRef.current = { kind: 'marquee' };
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY);
+    crdtRef.current?.setCursor(wx, wy);
+
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.kind === 'pan') {
+      setCamera((c) => ({ ...c, x: drag.cx + (e.clientX - drag.sx), y: drag.cy + (e.clientY - drag.sy) }));
+    } else if (drag.kind === 'move') {
+      const dx = wx - drag.sx;
+      const dy = wy - drag.sy;
+      crdtRef.current?.batchMove(drag.initials.map((it: any) => ({ id: it.id, x: Math.round(it.x + dx), y: Math.round(it.y + dy) })));
+    } else if (drag.kind === 'resize') {
+      crdtRef.current?.updateObject(drag.obj.id, {
+        w: Math.max(40, Math.round(drag.startW + (wx - drag.sx))),
+        h: Math.max(30, Math.round(drag.startH + (wy - drag.sy))),
+      });
+    } else if (drag.kind === 'marquee' && marqueeRef.current) {
+      marqueeRef.current.x2 = wx;
+      marqueeRef.current.y2 = wy;
+    } else if (drag.kind === 'pen') {
+      penPointsRef.current.push([wx, wy]);
+    }
+  };
+
+  const onPointerUp = () => {
+    const drag = dragRef.current;
+    if (drag?.kind === 'marquee' && marqueeRef.current) {
+      const m = marqueeRef.current;
+      const minX = Math.min(m.x1, m.x2), maxX = Math.max(m.x1, m.x2);
+      const minY = Math.min(m.y1, m.y2), maxY = Math.max(m.y1, m.y2);
+      const hits = rtreeRef.current.search({ minX, minY, maxX, maxY });
+      setSelectedIds(hits.map((h) => h.obj.id));
+      marqueeRef.current = null;
+    } else if (drag?.kind === 'pen' && penPointsRef.current.length > 2) {
+      const pts = penPointsRef.current;
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      crdtRef.current?.createObject({
+        type: 'pen',
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        w: Math.max(10, Math.max(...xs) - Math.min(...xs)),
+        h: Math.max(10, Math.max(...ys) - Math.min(...ys)),
+        color: '#818CF8',
+        strokeWidth: 3,
+        points: pts,
+      });
+      penPointsRef.current = [];
+      setTool('select');
+    }
+    dragRef.current = null;
+  };
+
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!canEdit) return;
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTest(wx, wy);
+    if (hit && hit.type !== 'pen') {
+      setEditingId(hit.id);
+      setEditingText(hit.text || '');
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const rect = overlayCanvasRef.current!.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      setCamera((cam) => {
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        const nextZoom = Math.min(4, Math.max(0.1, cam.zoom * factor));
+        return {
+          zoom: nextZoom,
+          x: px - ((px - cam.x) / cam.zoom) * nextZoom,
+          y: py - ((py - cam.y) / cam.zoom) * nextZoom,
+        };
+      });
+    } else {
+      setCamera((cam) => ({ ...cam, x: cam.x - e.deltaX, y: cam.y - e.deltaY }));
+    }
+  };
+
+  const commitTextEdit = () => {
+    if (editingId) {
+      crdtRef.current?.updateObject(editingId, { text: editingText });
+      setEditingId(null);
+    }
+  };
+
+  const focusObject = useCallback((objectId: string) => {
+    const target = objectsRef.current.find((o) => o.id === objectId);
+    const container = containerRef.current;
+    if (!target || !container) return;
+    setSelectedIds([target.id]);
+    setCamera({
+      zoom: 1,
+      x: container.clientWidth / 2 - (target.x + target.w / 2),
+      y: container.clientHeight / 2 - (target.y + target.h / 2),
+    });
+  }, []);
+
+  const spawn2000StressTest = () => {
+    if (!canEdit || !crdtRef.current) return;
+    const t0 = performance.now();
+    const items: Array<Omit<BoardObject, 'id'>> = [];
+    const cols = 50;
+    for (let i = 0; i < 2000; i++) {
+      const c = i % cols;
+      const r = Math.floor(i / cols);
+      const isSticky = i % 3 !== 0;
+      items.push({
+        type: isSticky ? 'sticky' : 'rect',
+        x: c * 220,
+        y: r * 180,
+        w: isSticky ? 180 : 170,
+        h: isSticky ? 130 : 90,
+        text: isSticky ? `Note #${i + 1}` : `Node ${i + 1}`,
+        color: isSticky
+          ? STICKY_PALETTE[i % STICKY_PALETTE.length].hex
+          : SHAPE_PALETTE[i % SHAPE_PALETTE.length].hex,
+        zIndex: i + 1,
+      });
+    }
+    crdtRef.current.batchCreate(items);
+    const dt = Math.round(performance.now() - t0);
+    setCamera({ x: 40, y: 40, zoom: 0.35 });
+    toast.success(`Spawned 2,000 objects in ${dt}ms! Try panning — R-Tree culled.`);
+  };
+
+  const applyTemplate = (template: any) => {
+    if (!crdtRef.current) return;
+    const keyToId = new Map<string, string>();
+    const offsetX = Math.round(-camera.x / camera.zoom + 120);
+    const offsetY = Math.round(-camera.y / camera.zoom + 100);
+    const batch = template.items.map((it: any) => {
+      const id = `tpl_${crypto.randomUUID().slice(0, 8)}`;
+      keyToId.set(it.key, id);
+      return {
+        id,
+        type: it.type,
+        x: offsetX + it.x,
+        y: offsetY + it.y,
+        w: it.w,
+        h: it.h,
+        text: it.text,
+        color: it.color,
+        strokeColor: it.strokeColor,
+        zIndex: it.zIndex ?? 1,
+        fromId: it.fromKey ? keyToId.get(it.fromKey) : undefined,
+        toId: it.toKey ? keyToId.get(it.toKey) : undefined,
+      };
+    });
+    crdtRef.current.batchCreate(batch);
+    toast.success(`Added "${template.name}" template (1 undo step)`);
+  };
+
+  const selectedObj = useMemo(() => (selectedIds.length === 1 ? objects.find((o) => o.id === selectedIds[0]) : null), [selectedIds, objects]);
+  const editingObj = useMemo(() => (editingId ? objects.find((o) => o.id === editingId) : null), [editingId, objects]);
+
+  const cycleTheme = () => {
+    const order: CanvasTheme[] = ['blueprint', 'paper', 'slate'];
+    const next = order[(order.indexOf(theme) + 1) % order.length];
+    setTheme(next);
+    if (canEdit && boardId) api.patch(`/boards/${boardId}`, { canvasTheme: next }).catch(() => {});
+  };
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#070B14] text-slate-100">
+      {/* Top Studio Bar */}
+      <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#070B14]/95 px-3 backdrop-blur-xl">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900 text-slate-200 hover:border-indigo-400"
+            title="Back to Dashboard"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm font-bold text-white">{board?.title || 'Loading…'}</span>
+              <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300">{board?.role}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[10px]">
+              <span className={`flex items-center gap-1 font-medium ${status === 'connected' ? 'text-emerald-400' : status === 'offline' ? 'text-amber-400' : 'text-slate-400'}`}>
+                {status === 'connected' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+                {status === 'connected' ? 'Live CRDT' : status === 'offline' ? 'Offline (merging on reconnect)' : 'Syncing…'}
+              </span>
+              <span className="font-mono text-slate-400">· {stats.fps} fps · {stats.visible}/{stats.total} culled</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={cycleTheme} className="hidden items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-indigo-400 sm:flex" title="Switch canvas theme">
+            <Palette className="h-3.5 w-3.5 text-cyan-300" /> {theme}
+          </button>
+          {canEdit && (
+            <>
+              <button type="button" onClick={() => setModal('voice')} className="flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20">
+                <Mic className="h-3.5 w-3.5" /> Voice
+              </button>
+              <button type="button" onClick={() => setModal('templates')} className="hidden items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-indigo-400 md:flex">
+                <LayoutTemplate className="h-3.5 w-3.5" /> Templates
+              </button>
+              <button type="button" onClick={spawn2000StressTest} className="hidden items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 lg:flex" title="Benchmark 2,000 objects">
+                <Zap className="h-3.5 w-3.5" /> 2k Test
+              </button>
+            </>
+          )}
+          <button type="button" onClick={() => setModal('history')} className="flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-indigo-400">
+            <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>
+          </button>
+          <button type="button" onClick={() => setModal('export')} className="flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-indigo-400">
+            <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Export</span>
+          </button>
+          {isOwner && (
+            <button type="button" onClick={() => setModal('share')} className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500">
+              <Share2 className="h-3.5 w-3.5" /> Share
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setRightPanel((p) => (p === 'comments' ? 'none' : 'comments'))}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${rightPanel === 'comments' ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200' : 'border-slate-700/70 bg-slate-900 text-slate-200'}`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanel((p) => (p === 'ai' ? 'none' : 'ai'))}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white shadow-ai-glow transition ${rightPanel === 'ai' ? 'bg-gradient-to-r from-violet-500 to-cyan-500' : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500'}`}
+          >
+            <Sparkles className="h-3.5 w-3.5" /> AI
+          </button>
+          <NotificationBell />
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Canvas Container */}
+        <div ref={containerRef} className="relative min-w-0 flex-1 overflow-hidden">
+          <canvas ref={staticCanvasRef} className="absolute inset-0 h-full w-full" />
+          <canvas
+            ref={overlayCanvasRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onDoubleClick={onDoubleClick}
+            onWheel={onWheel}
+            className={`absolute inset-0 h-full w-full ${tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'}`}
+          />
+
+          {/* AI Constellation Shimmer Overlay */}
+          {aiRunning && (
+            <div className="ai-shimmer-ring pointer-events-none absolute inset-0 opacity-25 mix-blend-screen" />
+          )}
+
+          {/* Inline Double-Click Text Editor */}
+          {editingObj && (
+            <textarea
+              autoFocus
+              value={editingText}
+              onChange={(e) => setEditingText(e.target.value)}
+              onBlur={commitTextEdit}
+              onKeyDown={(e) => { if (e.key === 'Escape') setEditingId(null); }}
+              style={{
+                left: editingObj.x * camera.zoom + camera.x,
+                top: editingObj.y * camera.zoom + camera.y,
+                width: Math.max(120, editingObj.w * camera.zoom),
+                height: Math.max(48, editingObj.h * camera.zoom),
+              }}
+              className="absolute z-40 resize-none rounded-lg border-2 border-indigo-400 bg-slate-950/95 p-2 text-xs text-white shadow-2xl focus:outline-none"
+            />
+          )}
+
+          {/* Floating Left Tool Dock */}
+          <div className="glass-panel absolute left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1 rounded-2xl p-1.5">
+            {TOOL_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                disabled={!canEdit && item.id !== 'select' && item.id !== 'pan'}
+                onClick={() => { setTool(item.id); connectorFromRef.current = null; }}
+                title={`${item.label} (${item.shortcut})`}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  tool === item.id
+                    ? 'bg-indigo-600 text-white shadow-aurora'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                } disabled:opacity-35`}
+              >
+                <item.icon className="h-4 w-4" />
+              </button>
+            ))}
+            <div className="my-1 border-t border-slate-700/60" />
+            <button type="button" disabled={!canUndo} onClick={() => crdtRef.current?.undo()} title="Undo (Ctrl+Z)" className="flex h-8 w-9 items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 disabled:opacity-30">
+              <Undo2 className="h-4 w-4" />
+            </button>
+            <button type="button" disabled={!canRedo} onClick={() => crdtRef.current?.redo()} title="Redo (Ctrl+Shift+Z)" className="flex h-8 w-9 items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 disabled:opacity-30">
+              <Redo2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Floating Selected Object Color/Action Strip */}
+          {canEdit && selectedObj && (
+            <div className="glass-panel absolute bottom-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl px-3 py-2">
+              {(selectedObj.type === 'sticky' ? STICKY_PALETTE : SHAPE_PALETTE).map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => crdtRef.current?.updateObject(selectedObj.id, { color: c.hex })}
+                  style={{ backgroundColor: c.hex }}
+                  className="h-5 w-5 rounded-full border border-white/30 transition hover:scale-125"
+                  title={c.name}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => { crdtRef.current?.deleteObjects(selectedIds); setSelectedIds([]); }}
+                className="ml-2 rounded-lg p-1 text-rose-300 hover:bg-rose-500/20"
+                title="Delete selected"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Bottom-Left Zoom Controls */}
+          <div className="glass-panel absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-xl px-2 py-1 text-xs">
+            <button type="button" onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.1, c.zoom * 0.8) }))} className="rounded p-1 hover:bg-slate-800"><ZoomOut className="h-3.5 w-3.5" /></button>
+            <span className="min-w-[42px] text-center font-mono text-[11px]">{Math.round(camera.zoom * 100)}%</span>
+            <button type="button" onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(4, c.zoom * 1.25) }))} className="rounded p-1 hover:bg-slate-800"><ZoomIn className="h-3.5 w-3.5" /></button>
+            <button type="button" onClick={() => setCamera({ x: 80, y: 80, zoom: 1 })} className="rounded p-1 hover:bg-slate-800" title="Reset view"><Maximize2 className="h-3.5 w-3.5" /></button>
+            <button type="button" onClick={() => setModal('shortcuts')} className="ml-1 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white" title="Shortcuts (?)"><Keyboard className="h-3.5 w-3.5" /></button>
+          </div>
+
+          {/* Bottom-Right Interactive Minimap Radar */}
+          <Minimap
+            objects={objects}
+            camera={camera}
+            viewportW={containerRef.current?.clientWidth || 1024}
+            viewportH={containerRef.current?.clientHeight || 720}
+            theme={theme}
+            onJump={(wx, wy) => {
+              const cw = containerRef.current?.clientWidth || 1024;
+              const ch = containerRef.current?.clientHeight || 720;
+              setCamera((c) => ({ ...c, x: cw / 2 - wx * c.zoom, y: ch / 2 - wy * c.zoom }));
+            }}
+          />
+        </div>
+
+        {/* Right Docked Panels */}
+        {rightPanel === 'ai' && boardId && (
+          <AiPanel
+            boardId={boardId}
+            selectedIds={selectedIds}
+            canEdit={canEdit}
+            onClose={() => setRightPanel('none')}
+            onUndoAiBatch={(jobId) => {
+              const ok = crdtRef.current?.undoAiBatch(jobId);
+              if (ok) toast.success('AI batch undone across all connected clients!');
+              else toast.error('Only the user who triggered this AI job can undo its batch.');
+            }}
+            onCritiqueChanged={() => setCommentsRev((r) => r + 1)}
+            onRunningChange={setAiRunning}
+          />
+        )}
+        {rightPanel === 'comments' && boardId && user && (
+          <CommentsPanel
+            boardId={boardId}
+            selectedObjectId={selectedIds[0] || null}
+            canComment={canComment}
+            isOwner={isOwner}
+            currentUserId={user.id}
+            commentsRev={commentsRev}
+            onClose={() => setRightPanel('none')}
+            onFocusObject={focusObject}
+          />
+        )}
+      </div>
+
+      {/* Modals */}
+      {modal === 'history' && boardId && <HistoryDialog boardId={boardId} canEdit={canEdit} onClose={() => setModal('none')} />}
+      {modal === 'export' && <ExportDialog objects={objects} title={board?.title || 'Mirro'} theme={theme} onClose={() => setModal('none')} />}
+      {modal === 'templates' && <TemplatesDialog onSelect={applyTemplate} onClose={() => setModal('none')} />}
+      {modal === 'share' && boardId && <ShareDialog boardId={boardId} onClose={() => setModal('none')} />}
+      {modal === 'voice' && (
+        <VoiceStickyModal
+          onClose={() => setModal('none')}
+          onAddNotes={(texts, color) => {
+            const ox = Math.round(-camera.x / camera.zoom + 140);
+            const oy = Math.round(-camera.y / camera.zoom + 140);
+            crdtRef.current?.batchCreate(
+              texts.map((t, i) => ({
+                type: 'sticky',
+                x: ox + (i % 3) * 220,
+                y: oy + Math.floor(i / 3) * 170,
+                w: 200,
+                h: 150,
+                text: t,
+                color,
+              }))
+            );
+            toast.success(`Added ${texts.length} voice sticky note(s)`);
+          }}
+        />
+      )}
+      {modal === 'shortcuts' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="glass-panel w-full max-w-sm rounded-2xl p-5">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-700/60 pb-2">
+              <h2 className="font-display text-sm font-bold text-white">Keyboard Shortcuts</h2>
+              <button type="button" onClick={() => setModal('none')} className="text-slate-400 hover:text-white"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-1.5 font-mono text-xs text-slate-200">
+              {TOOL_ITEMS.map((t) => (
+                <div key={t.id} className="flex justify-between">
+                  <span className="text-slate-300">{t.label}</span>
+                  <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300">{t.shortcut}</kbd>
+                </div>
+              ))}
+              <div className="flex justify-between border-t border-slate-800 pt-2"><span>Undo / Redo</span><kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300">Ctrl+Z / Shift+Z</kbd></div>
+              <div className="flex justify-between"><span>Zoom to cursor</span><kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300">Ctrl + Wheel</kbd></div>
+              <div className="flex justify-between"><span>Pan canvas</span><kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300">Space + Drag</kbd></div>
+              <div className="flex justify-between"><span>Delete selected</span><kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300">Delete</kbd></div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

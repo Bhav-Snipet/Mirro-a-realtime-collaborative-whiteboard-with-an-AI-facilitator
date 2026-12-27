@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-studio: #070B14;
+    --bg-elevated: #0F172A;
+    --border-subtle: rgba(148, 163, 184, 0.16);
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--border-subtle);
+  }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-studio);
+    color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  /* Prevent invisible text in native form controls inside dark mode */
+  input, textarea, select {
+    color: #F8FAFC;
+    background-color: #0F172A;
+  }
+
+  select option {
+    background-color: #0F172A;
+    color: #F8FAFC;
+  }
+
+  ::placeholder {
+    color: #94A3B8;
+    opacity: 1;
+  }
+}
+
+.glass-panel {
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dot-grid-bg {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.ai-shimmer-ring {
+  background: linear-gradient(120deg, #6366F1, #A78BFA, #22D3EE, #6366F1);
+  background-size: 300% 300%;
+  animation: shimmerBorder 3s ease infinite;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+

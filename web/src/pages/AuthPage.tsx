@@ -1,0 +1,170 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { ArrowRight, Loader2, Sparkles, ShieldCheck, Layers, Cpu } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { AmbientSpotlight } from '@/components/AmbientSpotlight';
+import { useAuth } from '@/lib/auth';
+
+export function AuthPage() {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { login, register } = useAuth();
+  const navigate = useNavigate();
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      if (mode === 'login') {
+        await login(email, password);
+        toast.success('Welcome back to Mirro Studio');
+      } else {
+        await register(displayName, email, password);
+        toast.success('Account created! Starter board ready.');
+      }
+      navigate('/dashboard');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Authentication failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AmbientSpotlight className="min-h-screen w-full">
+      <div className="mx-auto flex min-h-screen max-w-6xl flex-col items-center justify-center gap-12 px-6 py-10 lg:flex-row">
+        {/* Left: Value Story */}
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="max-w-xl text-center lg:text-left"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-200">
+            <Sparkles className="h-3.5 w-3.5 text-cyan-300" /> Realtime CRDT Whiteboard · AI Facilitator
+          </div>
+          <h1 className="mt-5 font-display text-4xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-5xl">
+            Think spatially.{' '}
+            <span className="bg-gradient-to-r from-indigo-400 via-violet-300 to-cyan-300 bg-clip-text text-transparent">
+              Merge effortlessly.
+            </span>
+          </h1>
+          <p className="mt-4 text-base leading-relaxed text-slate-300">
+            An infinite collaborative canvas powered by Yjs CRDTs, dual-layer R-Tree rendering for 2,000+ objects, offline-first editing, voice-to-sticky capture, and an async AI facilitator whose edits stay undoable for everyone.
+          </p>
+
+          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              { icon: Layers, title: 'Zero Conflicts', desc: 'Field-level Yjs CRDT + Redis cluster' },
+              { icon: Cpu, title: 'AI Facilitator', desc: 'Cluster, diagrams, summary & critique' },
+              { icon: ShieldCheck, title: 'Server RBAC', desc: 'Owner, Editor, Commenter & Viewer' },
+            ].map((f) => (
+              <div key={f.title} className="rounded-2xl border border-slate-700/60 bg-slate-900/65 p-3.5 text-left backdrop-blur">
+                <f.icon className="h-4 w-4 text-cyan-300" />
+                <div className="mt-2 font-display text-xs font-bold text-white">{f.title}</div>
+                <div className="mt-0.5 text-[11px] leading-snug text-slate-300">{f.desc}</div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+
+        {/* Right: Auth Card */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="glass-panel w-full max-w-md rounded-3xl p-7"
+        >
+          <div className="mb-5 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 shadow-aurora">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
+                <path d="M6.5 10v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" />
+              </svg>
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">Mirro Studio</h2>
+              <p className="text-xs text-slate-300">{mode === 'login' ? 'Sign in to your workspace' : 'Create a free studio account'}</p>
+            </div>
+          </div>
+
+          <div className="mb-5 grid grid-cols-2 rounded-xl border border-slate-700/70 bg-slate-950/70 p-1">
+            <button
+              type="button"
+              onClick={() => setMode('login')}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition ${mode === 'login' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white'}`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('register')}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition ${mode === 'register' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white'}`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form onSubmit={submit} className="space-y-3.5">
+            {mode === 'register' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-200">Display Name</label>
+                <input
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Alex Rivera"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-200">Email</label>
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-200">Password</label>
+              <input
+                required
+                type="password"
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 6 characters"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-aurora transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+                <>
+                  {mode === 'login' ? 'Enter Studio' : 'Create Studio Account'}
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+          </form>
+
+          <p className="mt-5 text-center text-[11px] text-slate-400">
+            Open signup for evaluators — no email confirmation required. Use any email &amp; password to test all roles.
+          </p>
+        </motion.div>
+      </div>
+    </AmbientSpotlight>
+  );
+}
+

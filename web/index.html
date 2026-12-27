@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mirro — Realtime Collaborative Whiteboard &amp; AI Facilitator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  </head>
+  <body class="bg-[#070B14] text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+    <div id="root">
+      <!-- Instant 0ms Inline Splash Loader (Heaven4 DNA) -->
+      <div id="mirro-splash" style="min-height:100vh;background:#070B14;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;color:#F8FAFC;padding:1.5rem;">
+        <div style="width:4.25rem;height:4.25rem;border-radius:1.25rem;background:linear-gradient(135deg,#6366F1,#8B5CF6,#22D3EE);display:flex;align-items:center;justify-content:center;box-shadow:0 0 42px rgba(99,102,241,0.48);margin-bottom:1.25rem;animation:mirroPulse 2s ease-in-out infinite;">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="8.5" y="14" width="7" height="7" rx="1.5"/>
+            <path d="M6.5 10v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/>
+            <path d="M12 13v1"/>
+          </svg>
+        </div>
+        <div style="font-size:1.75rem;font-weight:800;letter-spacing:-0.03em;margin-bottom:0.4rem;">
+          Mirro <span style="background:linear-gradient(90deg,#A78BFA,#22D3EE);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">Studio</span>
+        </div>
+        <p style="font-size:0.875rem;color:#94A3B8;margin:0 0 1.75rem 0;">Initializing CRDT spatial canvas engine…</p>
+        <div style="width:2.25rem;height:2.25rem;border:3px solid rgba(148,163,184,0.2);border-top-color:#818CF8;border-radius:50%;animation:mirroSpin 0.8s linear infinite;"></div>
+        <style>
+          @keyframes mirroSpin { to { transform: rotate(360deg); } }
+          @keyframes mirroPulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.95); opacity: 0.85; } }
+        </style>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

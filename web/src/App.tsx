@@ -35,13 +35,15 @@ export function App() {
         </Routes>
         <FloatingDevSwitcher />
         <Toaster
-          position="top-center"
+          position="bottom-center"
+          containerStyle={{ bottom: 68 }}
           toastOptions={{
             style: {
               background: '#0F172A',
               color: '#F8FAFC',
-              border: '1px solid rgba(148,163,184,0.22)',
+              border: '1px solid rgba(148,163,184,0.28)',
               fontSize: '12px',
+              boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
             },
           }}
         />

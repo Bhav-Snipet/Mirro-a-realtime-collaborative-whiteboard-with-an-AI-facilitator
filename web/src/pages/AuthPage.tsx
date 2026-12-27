@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Loader2, Sparkles, ShieldCheck, Layers, Cpu } from 'lucide-react';
+import { ArrowRight, Loader2, Sparkles, ShieldCheck, Layers, Cpu, Mic, Zap, Download, Play } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
 
 export function AuthPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -12,8 +13,23 @@ export function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const { login, register } = useAuth();
+  const { login, register, setSessionToken } = useAuth();
   const navigate = useNavigate();
+  const [demoBusy, setDemoBusy] = useState(false);
+
+  const launchInstantDemo = async () => {
+    setDemoBusy(true);
+    try {
+      const res = await api.post('/eval/session');
+      await setSessionToken(res.data.owner_token);
+      toast.success('Instant live demo board ready!');
+      navigate(`/boards/${res.data.board_id}?template=system-design`);
+    } catch {
+      toast.error('Create a free account on the right to enter (EVAL_MODE disabled).');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,18 +72,40 @@ export function AuthPage() {
             An infinite collaborative canvas powered by Yjs CRDTs, dual-layer R-Tree rendering for 2,000+ objects, offline-first editing, voice-to-sticky capture, and an async AI facilitator whose edits stay undoable for everyone.
           </p>
 
-          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {[
-              { icon: Layers, title: 'Zero Conflicts', desc: 'Field-level Yjs CRDT + Redis cluster' },
-              { icon: Cpu, title: 'AI Facilitator', desc: 'Cluster, diagrams, summary & critique' },
-              { icon: ShieldCheck, title: 'Server RBAC', desc: 'Owner, Editor, Commenter & Viewer' },
+              { icon: Layers, title: 'Zero Conflicts', desc: 'Yjs CRDT + Redis cluster' },
+              { icon: Cpu, title: 'AI Facilitator', desc: 'Diagrams, cluster & summary' },
+              { icon: ShieldCheck, title: 'Server RBAC', desc: 'Owner, Editor, Comment, View' },
+              { icon: Mic, title: 'Voice to Notes', desc: 'Dictate sticky notes live' },
+              { icon: Zap, title: '2,000+ Objects', desc: 'R-Tree culled canvas FPS' },
+              { icon: Download, title: 'Export & History', desc: 'PNG, SVG, PDF & restore' },
             ].map((f) => (
-              <div key={f.title} className="rounded-2xl border border-slate-700/60 bg-slate-900/65 p-3.5 text-left backdrop-blur">
+              <div key={f.title} className="rounded-2xl border border-slate-700/60 bg-slate-900/65 p-3 text-left backdrop-blur transition hover:border-indigo-400/50">
                 <f.icon className="h-4 w-4 text-cyan-300" />
-                <div className="mt-2 font-display text-xs font-bold text-white">{f.title}</div>
+                <div className="mt-1.5 font-display text-xs font-bold text-white">{f.title}</div>
                 <div className="mt-0.5 text-[11px] leading-snug text-slate-300">{f.desc}</div>
               </div>
             ))}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+            <button
+              type="button"
+              disabled={demoBusy}
+              onClick={() => void launchInstantDemo()}
+              className="flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-4 py-2.5 text-xs font-bold text-cyan-100 shadow-lg transition hover:scale-[1.02] hover:bg-cyan-500/25 disabled:opacity-50"
+            >
+              {demoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+              Try Live Demo Board (No Signup)
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/dev')}
+              className="rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-indigo-400/60 hover:text-white"
+            >
+              Open Dev Observatory →
+            </button>
           </div>
         </motion.div>
 

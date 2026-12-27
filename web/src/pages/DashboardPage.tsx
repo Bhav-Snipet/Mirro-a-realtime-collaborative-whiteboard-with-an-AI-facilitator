@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, LogOut, Users, Trash2, Sparkles, ArrowUpRight, FolderPlus, Activity } from 'lucide-react';
+import { Plus, LogOut, Users, Trash2, Sparkles, ArrowUpRight, FolderPlus, Activity, LayoutTemplate, Mic, Zap, Cpu } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { BoardDto, BoardRole, WorkspaceDto } from '@/types';
+import { BOARD_TEMPLATES } from '@/board/templates';
 
 export function DashboardPage() {
   const { user, logout } = useAuth();
@@ -103,6 +104,20 @@ export function DashboardPage() {
       toast.success('Board deleted');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Owner role required');
+    }
+  };
+
+  const createFromTemplate = async (templateId: string, title: string) => {
+    if (!selectedWs) return;
+    try {
+      const res = await api.post(`/workspaces/${selectedWs}/boards`, {
+        title,
+        description: `Started from ${title} template`,
+      });
+      toast.success(`Launching ${title} board`);
+      navigate(`/boards/${res.data.id}?template=${templateId}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Could not create board from template');
     }
   };
 
@@ -286,6 +301,53 @@ export function DashboardPage() {
                 </div>
               </motion.div>
             ))}
+          </div>
+
+          {/* Interactive Template Gallery */}
+          <div className="mt-10">
+            <div className="flex items-center gap-2">
+              <LayoutTemplate className="h-4 w-4 text-emerald-300" />
+              <h2 className="font-display text-base font-bold text-white">Start from a Template</h2>
+              <span className="text-xs text-slate-400">— launches pre-built editable CRDT canvas</span>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              {BOARD_TEMPLATES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => void createFromTemplate(t.id, t.name)}
+                  className="group glass-panel flex flex-col justify-between rounded-2xl p-3.5 text-left transition hover:-translate-y-0.5 hover:border-indigo-400/60"
+                >
+                  <div>
+                    <span className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-950" style={{ backgroundColor: t.accent }}>
+                      {t.category}
+                    </span>
+                    <div className="mt-2 font-display text-xs font-bold text-white group-hover:text-indigo-200">{t.name}</div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-300">{t.description}</p>
+                  </div>
+                  <div className="mt-2.5 text-[10px] font-semibold text-indigo-300">Use template →</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Capability Highlights Strip */}
+          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="glass-panel rounded-2xl p-4">
+              <Cpu className="h-4 w-4 text-violet-300" />
+              <div className="mt-2 font-display text-xs font-bold text-white">Async AI Facilitator</div>
+              <p className="mt-1 text-[11px] text-slate-300">Cluster stickies, generate diagrams, summarize boards, and get AI system-design critique comments — undoable with Ctrl+Z.</p>
+            </div>
+            <div className="glass-panel rounded-2xl p-4">
+              <Mic className="h-4 w-4 text-cyan-300" />
+              <div className="mt-2 font-display text-xs font-bold text-white">Voice to Sticky Notes</div>
+              <p className="mt-1 text-[11px] text-slate-300">Dictate brainstorm ideas live using your mic; sentences automatically split into color-coded sticky notes in one undoable batch.</p>
+            </div>
+            <div className="glass-panel rounded-2xl p-4">
+              <Zap className="h-4 w-4 text-amber-300" />
+              <div className="mt-2 font-display text-xs font-bold text-white">2,000-Object Spatial Engine</div>
+              <p className="mt-1 text-[11px] text-slate-300">Dual-layer HTML5 Canvas with R-Tree culling, smart snap guides, minimap radar, and offline IndexedDB sync.</p>
+            </div>
           </div>
         </section>
       </main>

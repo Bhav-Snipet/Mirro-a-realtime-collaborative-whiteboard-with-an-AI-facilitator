@@ -6,12 +6,13 @@ import {
   MousePointer2, Hand, StickyNote, Square, Circle, Type, MoveRight, Frame, Pencil,
   Undo2, Redo2, Sparkles, MessageSquare, History, Download, LayoutTemplate, Share2,
   Mic, ArrowLeft, ZoomIn, ZoomOut, Maximize2, Trash2, Wifi, WifiOff, Palette, Zap,
-  Keyboard, X,
+  Keyboard, X, Activity,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { BoardDto, BoardObject, CameraState, CanvasTheme, RemoteCursor, ToolType } from '@/types';
 import { BoardCrdtClient, ConnectionStatus } from '@/board/crdtClient';
+import { BOARD_TEMPLATES } from '@/board/templates';
 import { drawObjectPrimitive, roundRect } from '@/board/export';
 import { AiPanel } from '@/board/AiPanel';
 import { CommentsPanel } from '@/board/CommentsPanel';
@@ -71,6 +72,9 @@ export function BoardPage() {
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const crdtRef = useRef<BoardCrdtClient | null>(null);
   const objectsRef = useRef<BoardObject[]>([]);
+  const allMapRef = useRef<Map<string, BoardObject>>(new Map());
+  const connectorCacheRef = useRef<BoardObject[]>([]);
+  const templateAppliedRef = useRef(false);
   const cameraRef = useRef<CameraState>(camera);
   const selectedRef = useRef<string[]>(selectedIds);
   const cursorsRef = useRef<RemoteCursor[]>(cursors);
@@ -113,6 +117,8 @@ export function BoardPage() {
     const client = new BoardCrdtClient(boardId, user, board.role, {
       onObjectsChange: (list) => {
         objectsRef.current = list;
+        allMapRef.current = new Map(list.map((o) => [o.id, o]));
+        connectorCacheRef.current = list.filter((o) => o.type === 'connector' && (o.fromId || o.toId));
         // Rebuild R-Tree spatial index in O(n log n) only when doc mutates
         const tree = new RBush<SpatialEntry>();
         const entries: SpatialEntry[] = list.map((o) => ({
@@ -133,6 +139,32 @@ export function BoardPage() {
       onAiUndoCapture: (info) => toast.success(`AI ${info.kind.toLowerCase()} landed (${info.engine}) — synced live!`),
     });
     crdtRef.current = client;
+    // Auto-apply ?template=<id> when jumping from Dashboard Template Gallery or Live Demo
+    const params = new URLSearchParams(window.location.search);
+    const tplId = params.get('template');
+    if (tplId && !templateAppliedRef.current) {
+      const tpl = BOARD_TEMPLATES.find((t) => t.id === tplId);
+      if (tpl) {
+        templateAppliedRef.current = true;
+        window.setTimeout(() => {
+          if (objectsRef.current.length === 0 && crdtRef.current) {
+            const keyToId = new Map<string, string>();
+            const batch = tpl.items.map((it) => {
+              const id = `tpl_${crypto.randomUUID().slice(0, 8)}`;
+              keyToId.set(it.key, id);
+              return {
+                id, type: it.type, x: 80 + it.x, y: 80 + it.y, w: it.w, h: it.h,
+                text: it.text, color: it.color, strokeColor: it.strokeColor,
+                zIndex: it.zIndex ?? 1,
+                fromId: it.fromKey ? keyToId.get(it.fromKey) : undefined,
+                toId: it.toKey ? keyToId.get(it.toKey) : undefined,
+              };
+            });
+            crdtRef.current.batchCreate(batch);
+          }
+        }, 450);
+      }
+    }
     return () => {
       client.destroy();
       crdtRef.current = null;
@@ -169,11 +201,16 @@ export function BoardPage() {
         const gridStep = Math.max(16, 28 * cam.zoom);
         const offsetX = ((cam.x % gridStep) + gridStep) % gridStep;
         const offsetY = ((cam.y % gridStep) + gridStep) % gridStep;
-        sCtx.fillStyle = th === 'paper' ? 'rgba(100,116,139,0.28)' : 'rgba(148,163,184,0.20)';
-        for (let gx = offsetX; gx < cw; gx += gridStep) {
-          for (let gy = offsetY; gy < ch; gy += gridStep) {
-            sCtx.fillRect(gx, gy, 1.5, 1.5);
+        const dotColor = th === 'paper' ? 'rgba(100,116,139,0.28)' : 'rgba(148,163,184,0.20)';
+        if (gridStep >= 20) {
+          sCtx.fillStyle = dotColor;
+          sCtx.beginPath();
+          for (let gx = offsetX; gx < cw; gx += gridStep) {
+            for (let gy = offsetY; gy < ch; gy += gridStep) {
+              sCtx.rect(gx, gy, 1.5, 1.5);
+            }
           }
+          sCtx.fill();
         }
 
         // Spatial R-Tree Viewport Culling!
@@ -182,22 +219,21 @@ export function BoardPage() {
         const maxWX = (cw - cam.x) / cam.zoom + 120;
         const maxWY = (ch - cam.y) / cam.zoom + 120;
         const hits = rtreeRef.current.search({ minX: minWX, minY: minWY, maxX: maxWX, maxY: maxWY });
-        const allMap = new Map(objectsRef.current.map((o) => [o.id, o]));
+        const allMap = allMapRef.current;
 
-        // Include connectors attached to visible shapes
+        // Include connectors attached to visible shapes (cached list, zero O(n) scan overhead)
         const visibleSet = new Set(hits.map((h) => h.obj));
-        objectsRef.current.forEach((o) => {
-          if (o.type === 'connector' && (o.fromId || o.toId)) {
-            visibleSet.add(o);
-          }
-        });
+        for (const conn of connectorCacheRef.current) {
+          visibleSet.add(conn);
+        }
         const visible = Array.from(visibleSet).sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+        const disableShadows = visible.length > 40;
 
         sCtx.save();
         sCtx.translate(cam.x, cam.y);
         sCtx.scale(cam.zoom, cam.zoom);
         for (const obj of visible) {
-          drawObjectPrimitive(sCtx, obj, allMap, th, cam.zoom);
+          drawObjectPrimitive(sCtx, obj, allMap, th, cam.zoom, disableShadows);
         }
         sCtx.restore();
 
@@ -733,6 +769,14 @@ export function BoardPage() {
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white shadow-ai-glow transition ${rightPanel === 'ai' ? 'bg-gradient-to-r from-violet-500 to-cyan-500' : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500'}`}
           >
             <Sparkles className="h-3.5 w-3.5" /> AI
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/dev')}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900 text-emerald-300 hover:border-emerald-400 md:flex"
+            title="Dev Observatory"
+          >
+            <Activity className="h-3.5 w-3.5" />
           </button>
           <NotificationBell />
         </div>

@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Code2, Activity, Terminal, ArrowRight, X, Sparkles } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 
 /**
  * Heaven4-inspired floating Dev Control Switcher.
  * Gives reviewers & interviewers 1-click access to the Dev Observatory (/dev).
+ * Hidden inside /boards/:id so it never overlaps the AI Panel, Comments, or Minimap.
  */
 export function FloatingDevSwitcher() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const devEnabled = (import.meta.env.VITE_DEV_MODE ?? 'true') !== 'false';
-  if (!devEnabled) return null;
+  if (!devEnabled || location.pathname.startsWith('/boards/')) return null;
 
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">

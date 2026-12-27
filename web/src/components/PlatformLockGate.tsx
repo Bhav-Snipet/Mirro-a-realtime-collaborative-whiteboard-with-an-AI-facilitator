@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Wrench, RefreshCw, ShieldAlert, Clock, ArrowRight } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Wrench, RefreshCw, ShieldAlert, Clock } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { api } from '@/lib/api';
 
 interface LifecycleState {
@@ -19,7 +19,6 @@ export function PlatformLockGate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LifecycleState | null>(null);
   const [checking, setChecking] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
 
   const check = async () => {
     setChecking(true);
@@ -78,15 +77,9 @@ export function PlatformLockGate({ children }: { children: React.ReactNode }) {
           >
             <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} /> Check Status
           </button>
-          <button
-            type="button"
-            onClick={() => navigate('/dev')}
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-indigo-400"
-          >
-            Developer Access <ArrowRight className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
     </div>
   );
 }
+

@@ -63,13 +63,18 @@ export function AuthPage() {
     setBusy(true);
     try {
       if (mode === 'login') {
-        await login(email, password);
-        toast.success('Welcome back to Mirro Studio');
+        const loggedIn = await login(email, password);
+        if (loggedIn.isDeveloper) {
+          navigate('/dev');
+        } else {
+          toast.success('Welcome back to Mirro Studio');
+          navigate('/dashboard');
+        }
       } else {
         await register(displayName.trim(), email.trim().toLowerCase(), password);
         toast.success('Account created! Starter board ready.');
+        navigate('/dashboard');
       }
-      navigate('/dashboard');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Authentication failed');
     } finally {
@@ -125,13 +130,6 @@ export function AuthPage() {
             >
               {demoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
               Try Live Demo Board (No Signup)
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/dev')}
-              className="rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-indigo-400/60 hover:text-white"
-            >
-              Open Dev Observatory →
             </button>
           </div>
         </motion.div>

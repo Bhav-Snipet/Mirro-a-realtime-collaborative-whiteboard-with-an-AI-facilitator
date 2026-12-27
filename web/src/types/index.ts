@@ -9,6 +9,7 @@ export interface UserInfo {
   displayName: string;
   avatarColor: string;
   isSystem?: boolean;
+  isDeveloper?: boolean;
 }
 
 export interface WorkspaceDto {

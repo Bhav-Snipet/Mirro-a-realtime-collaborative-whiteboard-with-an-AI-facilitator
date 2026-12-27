@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowLeft, Database, Cpu, RefreshCw, Terminal, Zap, Play,
-  ShieldCheck, Lock, KeyRound, LogOut, Wrench, Users, CheckCircle2,
+  ShieldCheck, LogOut, Wrench, Users, CheckCircle2,
   XCircle, MessageSquareWarning, Ban, Unlock, Layers, Minimize2, ExternalLink,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 type DevTab = 'overview' | 'crdt' | 'lifecycle' | 'users' | 'integrity' | 'feedback';
 
@@ -23,11 +24,9 @@ const LIFECYCLE_MODES = [
 
 export function DevObservatoryPage() {
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [searchParams] = useSearchParams();
-  const [unlocked, setUnlocked] = useState<boolean>(() => Boolean(localStorage.getItem('mirro_dev_token')));
-  const [devEmail, setDevEmail] = useState('dev@mirro.local');
-  const [devPwd, setDevPwd] = useState('');
-  const [loginBusy, setLoginBusy] = useState(false);
+  const unlocked = true;
   const initialTab = searchParams.get('tab');
   const [tab, setTab] = useState<DevTab>(
     initialTab === 'crdt' || initialTab === 'lifecycle' || initialTab === 'users' || initialTab === 'integrity' || initialTab === 'feedback'
@@ -64,29 +63,13 @@ export function DevObservatoryPage() {
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
   const devAuthHeaders = () => {
-    const tok = localStorage.getItem('mirro_dev_token') || '';
+    const tok = localStorage.getItem('mirro_dev_token') || localStorage.getItem('mirro_token') || '';
     return tok ? { Authorization: `Bearer ${tok}` } : {};
   };
 
-  const handleDevLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginBusy(true);
-    try {
-      const res = await api.post('/dev/login', { email: devEmail.trim(), password: devPwd });
-      localStorage.setItem('mirro_dev_token', res.data.token);
-      setUnlocked(true);
-      toast.success('Developer Observatory unlocked');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Invalid developer credentials');
-    } finally {
-      setLoginBusy(false);
-    }
-  };
-
   const lockDevSlide = () => {
-    localStorage.removeItem('mirro_dev_token');
-    setUnlocked(false);
-    setDevPwd('');
+    logout();
+    navigate('/login');
   };
 
   const loadTelemetry = async (showToast = false) => {
@@ -288,47 +271,6 @@ export function DevObservatoryPage() {
       setBusyEval(false);
     }
   };
-
-  if (!unlocked) {
-    return (
-      <AmbientSpotlight className="flex min-h-screen items-center justify-center p-6">
-        <div className="glass-panel w-full max-w-md rounded-3xl p-7">
-          <div className="mb-5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg">
-                <Lock className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="font-display text-lg font-extrabold text-white">Developer Login</h1>
-                <p className="text-xs text-slate-300">Unlock lifecycle, user control, tests &amp; reports</p>
-              </div>
-            </div>
-            <button type="button" onClick={() => navigate('/dashboard')} className="rounded-xl border border-slate-700 p-2 text-slate-300 hover:text-white">
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 font-mono text-[11px] text-emerald-200">
-            <div className="flex items-center justify-between font-bold text-emerald-300">
-              <span className="flex items-center gap-1.5"><KeyRound className="h-3.5 w-3.5" /> Local Dev Credentials</span>
-              <button type="button" onClick={() => { setDevEmail('dev@mirro.local'); setDevPwd('MirroDev@2026'); }} className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] hover:bg-emerald-500/30">
-                Autofill
-              </button>
-            </div>
-            <div className="mt-1">Email: <strong className="text-white">dev@mirro.local</strong></div>
-            <div>Password: <strong className="text-white">MirroDev@2026</strong></div>
-            <div className="mt-1 text-[10px] text-emerald-300/80">Stored hashed in PostgreSQL (BCrypt cost 12)</div>
-          </div>
-          <form onSubmit={handleDevLogin} className="space-y-3">
-            <input required type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none" />
-            <input required type="password" value={devPwd} onChange={(e) => setDevPwd(e.target.value)} placeholder="Developer password" className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none" />
-            <button type="submit" disabled={loginBusy} className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 py-2.5 text-sm font-bold text-white hover:from-emerald-500 hover:to-cyan-500 disabled:opacity-50">
-              {loginBusy ? 'Verifying…' : 'Unlock Developer Observatory →'}
-            </button>
-          </form>
-        </div>
-      </AmbientSpotlight>
-    );
-  }
 
   const filteredReports = reportFilter === 'ALL' ? reports : reports.filter((r) => r.category === reportFilter);
   const openReportsCount = reports.filter((r) => r.status === 'OPEN').length;

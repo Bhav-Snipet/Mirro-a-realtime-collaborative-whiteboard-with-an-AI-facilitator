@@ -6,8 +6,8 @@ interface AuthContextValue {
   user: UserInfo | null;
   token: string | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (displayName: string, email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<UserInfo>;
+  register: (displayName: string, email: string, password: string) => Promise<UserInfo>;
   setSessionToken: (token: string, user?: UserInfo) => Promise<void>;
   logout: () => void;
 }
@@ -45,20 +45,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, [token]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<UserInfo> => {
     const res = await api.post('/auth/login', { email, password });
+    const nextUser = res.data.user as UserInfo;
     localStorage.setItem('mirro_token', res.data.token);
-    localStorage.setItem('mirro_user', JSON.stringify(res.data.user));
+    localStorage.setItem('mirro_user', JSON.stringify(nextUser));
+    if (nextUser.isDeveloper) {
+      localStorage.setItem('mirro_dev_token', res.data.token);
+    } else {
+      localStorage.removeItem('mirro_dev_token');
+    }
     setToken(res.data.token);
-    setUser(res.data.user);
+    setUser(nextUser);
+    return nextUser;
   };
 
-  const register = async (displayName: string, email: string, password: string) => {
+  const register = async (displayName: string, email: string, password: string): Promise<UserInfo> => {
     const res = await api.post('/auth/register', { displayName, email, password });
+    const nextUser = res.data.user as UserInfo;
     localStorage.setItem('mirro_token', res.data.token);
-    localStorage.setItem('mirro_user', JSON.stringify(res.data.user));
+    localStorage.setItem('mirro_user', JSON.stringify(nextUser));
+    localStorage.removeItem('mirro_dev_token');
     setToken(res.data.token);
-    setUser(res.data.user);
+    setUser(nextUser);
+    return nextUser;
   };
 
   const setSessionToken = async (nextToken: string, nextUser?: UserInfo) => {
@@ -77,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = () => {
     localStorage.removeItem('mirro_token');
     localStorage.removeItem('mirro_user');
+    localStorage.removeItem('mirro_dev_token');
     setToken(null);
     setUser(null);
   };

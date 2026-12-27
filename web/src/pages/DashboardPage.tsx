@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, LogOut, Users, Trash2, Sparkles, ArrowUpRight, FolderPlus, Activity, LayoutTemplate, Mic, Zap, Cpu } from 'lucide-react';
+import { Plus, LogOut, Users, Trash2, Sparkles, ArrowUpRight, FolderPlus, LayoutTemplate, Mic, Zap, Cpu } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { NotificationBell } from '@/components/NotificationBell';
@@ -152,13 +152,6 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/dev')}
-              className="hidden items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20 sm:flex"
-            >
-              <Activity className="h-3.5 w-3.5" /> Dev Observatory
-            </button>
             <NotificationBell />
             <div className="flex items-center gap-2 rounded-xl border border-slate-700/70 bg-slate-900/90 px-3 py-1.5">
               <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: user?.avatarColor || '#6366F1' }} />

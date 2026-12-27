@@ -6,7 +6,7 @@ import {
   MousePointer2, Hand, StickyNote, Square, Circle, Type, MoveRight, Frame, Pencil,
   Undo2, Redo2, Sparkles, MessageSquare, History, Download, LayoutTemplate, Share2,
   Mic, ArrowLeft, ZoomIn, ZoomOut, Maximize2, Trash2, Wifi, WifiOff, Palette, Zap,
-  Keyboard, X, Activity, Plus,
+  Keyboard, X, Plus,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -915,14 +915,6 @@ export function BoardPage() {
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white shadow-ai-glow transition ${rightPanel === 'ai' ? 'bg-gradient-to-r from-violet-500 to-cyan-500' : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500'}`}
           >
             <Sparkles className="h-3.5 w-3.5" /> AI
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/dev')}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900 text-emerald-300 hover:border-emerald-400 md:flex"
-            title="Dev Observatory"
-          >
-            <Activity className="h-3.5 w-3.5" />
           </button>
           <NotificationBell />
         </div>

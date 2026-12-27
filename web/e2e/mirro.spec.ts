@@ -109,12 +109,20 @@ test.describe('Mirro Studio end-to-end verification', () => {
     });
     expect(contrastIssues).toEqual([]);
 
-    // Dev Observatory is gated behind login
-    await page.goto(`${BASE}/dev`);
-    await expect(page.getByText(/Developer Login/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Autofill' }).click();
-    await page.getByRole('button', { name: /Unlock Developer Observatory/i }).click();
+    // Regular users must see ZERO Dev Observatory hints on /login
+    await expect(page.getByText(/Dev Observatory/i)).toHaveCount(0);
+    await expect(page.getByText(/Dev Mode/i)).toHaveCount(0);
 
+    // Unauthenticated /dev redirects silently to /login
+    await page.goto(`${BASE}/dev`);
+    await expect(page).toHaveURL(/\/login/);
+
+    // Signing in with the developer account routes silently to /dev
+    await page.getByPlaceholder('you@company.com').fill(DEV_EMAIL);
+    await page.getByPlaceholder('Enter your password').fill(DEV_PASSWORD);
+    await page.getByRole('button', { name: /Enter Studio/i }).click();
+
+    await expect(page).toHaveURL(/\/dev/, { timeout: 10_000 });
     await expect(page.getByText(/Dev Observatory/i).first()).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: /CRDT & Roles/i }).click();
     await expect(page.getByText(/One-Click Role Perspective Switcher/i)).toBeVisible();

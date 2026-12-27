@@ -1,0 +1,34 @@
+server:
+  port: 8090
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:mirro_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: false
+
+mirro:
+  jwt:
+    secret: test-jwt-secret-key-must-be-at-least-32-characters-long!!
+    expiration-ms: 86400000
+  internal:
+    key: test-internal-key-secret
+  eval:
+    enabled: true
+  dev:
+    enabled: true
+  sync:
+    internal-url: http://localhost:4001
+    peer-urls: http://localhost:4001
+  cors:
+    allowed-origins: http://localhost:5173,http://localhost:3000
+

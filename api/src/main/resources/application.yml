@@ -1,0 +1,63 @@
+server:
+  port: ${SERVER_PORT:8090}
+  error:
+    include-message: never
+
+spring:
+  application:
+    name: mirro-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5434/mirro}
+    username: ${SPRING_DATASOURCE_USERNAME:mirro}
+    password: ${SPRING_DATASOURCE_PASSWORD:mirro_local_dev_pw}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+
+springdoc:
+  api-docs:
+    path: /api/docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+mirro:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-jwt-secret-key-please-override-in-production-32bytes!}
+    expiration-ms: ${JWT_EXPIRATION_MS:604800000}
+  internal:
+    key: ${INTERNAL_KEY:dev-only-internal-service-key-override-in-prod}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+  eval:
+    enabled: ${EVAL_MODE:false}
+  dev:
+    enabled: ${DEV_MODE:true}
+  sync:
+    internal-url: ${SYNC_INTERNAL_URL:http://localhost:4001}
+    peer-urls: ${SYNC_PEER_URLS:http://localhost:4001}
+  redis:
+    url: ${REDIS_URL:}
+  worker:
+    embedded-enabled: ${ENABLE_EMBEDDED_WORKER:false}
+

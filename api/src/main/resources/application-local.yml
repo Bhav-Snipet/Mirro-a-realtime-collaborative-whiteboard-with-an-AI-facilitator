@@ -1,0 +1,31 @@
+spring:
+  main:
+    lazy-initialization: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mirro}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:password}
+    hikari:
+      minimum-idle: 2
+      maximum-pool-size: 6
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+
+logging:
+  level:
+    com.mirro: INFO
+    org.hibernate.SQL: WARN
+
+mirro:
+  eval:
+    enabled: true
+  dev:
+    enabled: true
+  cors:
+    allowed-origins: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+  sync:
+    internal-url: ${SYNC_INTERNAL_URL:http://localhost:4001}
+    peer-urls: ${SYNC_PEER_URLS:http://localhost:4001}
+

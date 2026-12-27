@@ -34,7 +34,7 @@ class AuthAndRbacTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", email,
-                                "password", "securepass123",
+                                "password", "SecurePass@123",
                                 "displayName", prefix
                         ))))
                 .andExpect(status().isCreated())
@@ -57,7 +57,7 @@ class AuthAndRbacTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", owner.email(),
-                                "password", "anotherpass",
+                                "password", "Another@Pass123",
                                 "displayName", "Dup"
                         ))))
                 .andExpect(status().isConflict());

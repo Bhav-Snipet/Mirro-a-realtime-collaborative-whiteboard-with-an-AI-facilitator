@@ -13,7 +13,8 @@ public class MirroProperties {
     private Internal internal = new Internal();
     private Cors cors = new Cors();
     private Toggle eval = new Toggle();
-    private Toggle dev = new Toggle();
+    private DevConfig dev = new DevConfig();
+    private SecurityConfigProps security = new SecurityConfigProps();
     private Sync sync = new Sync();
     private Redis redis = new Redis();
     private Worker worker = new Worker();
@@ -44,6 +45,18 @@ public class MirroProperties {
     @Data
     public static class Toggle {
         private boolean enabled;
+    }
+
+    @Data
+    public static class DevConfig {
+        private boolean enabled = true;
+        private String loginEmail = "dev@mirro.local";
+        private String loginPassword = "MirroDev@2026";
+    }
+
+    @Data
+    public static class SecurityConfigProps {
+        private String encryptionKey = "";
     }
 
     @Data

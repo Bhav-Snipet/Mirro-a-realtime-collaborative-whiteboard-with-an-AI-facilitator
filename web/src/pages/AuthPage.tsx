@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Loader2, Sparkles, ShieldCheck, Layers, Cpu, Mic, Zap, Download, Play } from 'lucide-react';
+import { ArrowRight, Loader2, Sparkles, ShieldCheck, Layers, Cpu, Mic, Zap, Download, Play, Eye, EyeOff, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { useAuth } from '@/lib/auth';
@@ -12,6 +12,8 @@ export function AuthPage() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
   const { login, register, setSessionToken } = useAuth();
   const navigate = useNavigate();
@@ -31,15 +33,40 @@ export function AuthPage() {
     }
   };
 
+  const pwdChecks = [
+    { ok: password.length >= 8, label: '8+ characters' },
+    { ok: /[A-Z]/.test(password), label: 'Uppercase letter' },
+    { ok: /[a-z]/.test(password), label: 'Lowercase letter' },
+    { ok: /\d/.test(password), label: 'Number' },
+    { ok: /[^A-Za-z0-9]/.test(password), label: 'Special symbol' },
+  ];
+  const pwdScore = pwdChecks.filter((c) => c.ok).length;
+  const nameValid = /^[A-Za-z0-9 .,'_-]{2,80}$/.test(displayName.trim());
+  const passwordsMatch = confirmPassword === password && confirmPassword.length > 0;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'register') {
+      if (!nameValid) {
+        toast.error("Display name must be 2–80 characters (letters, numbers, spaces, -, _, ').");
+        return;
+      }
+      if (pwdScore < 5) {
+        toast.error('Please satisfy all password strength requirements.');
+        return;
+      }
+      if (!passwordsMatch) {
+        toast.error('Passwords do not match.');
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (mode === 'login') {
         await login(email, password);
         toast.success('Welcome back to Mirro Studio');
       } else {
-        await register(displayName, email, password);
+        await register(displayName.trim(), email.trim().toLowerCase(), password);
         toast.success('Account created! Starter board ready.');
       }
       navigate('/dashboard');
@@ -173,16 +200,71 @@ export function AuthPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-200">Password</label>
-              <input
-                required
-                type="password"
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-400 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  required
+                  type={showPwd ? 'text' : 'password'}
+                  minLength={mode === 'register' ? 8 : 1}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'register' ? 'Strong password (8+ chars)' : 'Enter your password'}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-10 text-sm text-white focus:border-indigo-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  aria-label="Toggle password visibility"
+                >
+                  {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {mode === 'register' && password.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex h-1.5 gap-1 overflow-hidden rounded-full bg-slate-800">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div
+                        key={i}
+                        className={`flex-1 transition-all ${
+                          i <= pwdScore
+                            ? pwdScore <= 2 ? 'bg-rose-500' : pwdScore <= 4 ? 'bg-amber-400' : 'bg-emerald-400'
+                            : 'bg-slate-800'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 text-[10px]">
+                    {pwdChecks.map((c) => (
+                      <span key={c.label} className={`flex items-center gap-1 ${c.ok ? 'text-emerald-300' : 'text-slate-400'}`}>
+                        {c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />} {c.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
+            {mode === 'register' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-200">Confirm Password</label>
+                <input
+                  required
+                  type={showPwd ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className={`w-full rounded-xl border bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:outline-none ${
+                    confirmPassword.length === 0
+                      ? 'border-slate-700 focus:border-indigo-400'
+                      : passwordsMatch
+                        ? 'border-emerald-500/70'
+                        : 'border-rose-500/70'
+                  }`}
+                />
+                {confirmPassword.length > 0 && !passwordsMatch && (
+                  <p className="mt-1 text-[11px] text-rose-300">Passwords do not match</p>
+                )}
+              </div>
+            )}
             <button
               type="submit"
               disabled={busy}

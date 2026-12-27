@@ -53,6 +53,10 @@ mirro:
     enabled: ${EVAL_MODE:false}
   dev:
     enabled: ${DEV_MODE:true}
+    login-email: ${DEV_LOGIN_EMAIL:dev@mirro.local}
+    login-password: ${DEV_LOGIN_PASSWORD:MirroDev@2026}
+  security:
+    encryption-key: ${DATA_ENCRYPTION_KEY:}
   sync:
     internal-url: ${SYNC_INTERNAL_URL:http://localhost:4001}
     peer-urls: ${SYNC_PEER_URLS:http://localhost:4001}

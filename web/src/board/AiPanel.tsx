@@ -131,6 +131,18 @@ export function AiPanel({
             placeholder="e.g. draw the architecture of a URL shortener"
             className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
           />
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {['URL shortener', 'Chat app', 'E-commerce', 'Video streaming', 'CI/CD pipeline', 'Auth flow'].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => setPrompt(`Draw the architecture of a ${chip}`)}
+                className="rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-indigo-400 hover:text-white"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             disabled={!canEdit || submitting !== null || !prompt.trim()}

@@ -160,6 +160,62 @@ public class OfflineAiEngine {
                     new EdgeSpec("auth", "db", "verify hash"),
                     new EdgeSpec("spa", "res", "Bearer JWT")
             );
+        } else if (lower.contains("ecom") || lower.contains("shop") || lower.contains("store") || lower.contains("cart")) {
+            title = "E-Commerce Platform Architecture";
+            nodes = List.of(
+                    new NodeSpec("client", "Web & Mobile Storefront", "ellipse", 0, 1, "#334155"),
+                    new NodeSpec("cdn", "CDN + Edge Cache", "rect", 1, 0, "#0E7490"),
+                    new NodeSpec("gw", "API Gateway & Rate Limiter", "rect", 1, 1, "#4338CA"),
+                    new NodeSpec("catalog", "Catalog & Search Service", "rect", 2, 0, "#4F46E5"),
+                    new NodeSpec("order", "Orders & Cart Service", "rect", 2, 1, "#6D28D9"),
+                    new NodeSpec("pay", "Payment Gateway Adapter", "rect", 2, 2, "#BE123C"),
+                    new NodeSpec("db", "Postgres (Primary + Replica)", "rect", 3, 1, "#047857"),
+                    new NodeSpec("q", "Event Queue (Fulfillment)", "rect", 3, 2, "#B45309")
+            );
+            edges = List.of(
+                    new EdgeSpec("client", "cdn", "assets"),
+                    new EdgeSpec("client", "gw", "HTTPS"),
+                    new EdgeSpec("gw", "catalog", "search"),
+                    new EdgeSpec("gw", "order", "checkout"),
+                    new EdgeSpec("order", "pay", "charge"),
+                    new EdgeSpec("order", "db", "ACID tx"),
+                    new EdgeSpec("order", "q", "order.paid")
+            );
+        } else if (lower.contains("video") || lower.contains("stream") || lower.contains("youtube") || lower.contains("netflix")) {
+            title = "Video Streaming Architecture";
+            nodes = List.of(
+                    new NodeSpec("creator", "Creator / Viewer App", "ellipse", 0, 1, "#334155"),
+                    new NodeSpec("api", "Upload & Playback API", "rect", 1, 1, "#4F46E5"),
+                    new NodeSpec("blob", "Object Storage (Raw)", "rect", 2, 0, "#0E7490"),
+                    new NodeSpec("trans", "Transcoding Queue + Worker", "rect", 2, 1, "#7C3AED"),
+                    new NodeSpec("cdn", "Global Video CDN", "rect", 3, 0, "#047857"),
+                    new NodeSpec("db", "Metadata DB + Replica", "rect", 3, 2, "#B45309")
+            );
+            edges = List.of(
+                    new EdgeSpec("creator", "api", "upload/meta"),
+                    new EdgeSpec("api", "blob", "store raw"),
+                    new EdgeSpec("api", "trans", "enqueue"),
+                    new EdgeSpec("trans", "cdn", "HLS chunks"),
+                    new EdgeSpec("cdn", "creator", "stream"),
+                    new EdgeSpec("api", "db", "metadata")
+            );
+        } else if (lower.contains("ci") || lower.contains("cd") || lower.contains("pipeline") || lower.contains("deploy")) {
+            title = "CI/CD Release Pipeline";
+            nodes = List.of(
+                    new NodeSpec("git", "Git Push / PR", "ellipse", 0, 0, "#334155"),
+                    new NodeSpec("build", "Build & Unit Tests", "rect", 1, 0, "#4338CA"),
+                    new NodeSpec("scan", "Security & Secret Scan", "rect", 2, 0, "#BE123C"),
+                    new NodeSpec("img", "Container Registry", "rect", 3, 0, "#0E7490"),
+                    new NodeSpec("stage", "Staging Smoke Tests", "rect", 3, 1, "#B45309"),
+                    new NodeSpec("prod", "Prod Blue/Green Deploy", "rect", 4, 1, "#047857")
+            );
+            edges = List.of(
+                    new EdgeSpec("git", "build", "webhook"),
+                    new EdgeSpec("build", "scan", "pass"),
+                    new EdgeSpec("scan", "img", "docker push"),
+                    new EdgeSpec("img", "stage", "rollout"),
+                    new EdgeSpec("stage", "prod", "approve")
+            );
         } else {
             String topic = prompt == null || prompt.isBlank() ? "System" : truncate(prompt.trim(), 36);
             title = "Architecture: " + topic;

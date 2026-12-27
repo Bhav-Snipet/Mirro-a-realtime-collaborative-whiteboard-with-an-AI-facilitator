@@ -14,7 +14,7 @@ spring:
 mirro:
   worker:
     instance-id: ${WORKER_INSTANCE_ID:worker-1}
-    poll-interval-ms: ${WORKER_POLL_MS:800}
+    poll-interval-ms: ${WORKER_POLL_MS:250}
     stale-seconds: ${WORKER_STALE_SECONDS:60}
     api-internal-url: ${API_INTERNAL_URL:http://localhost:8090}
     sync-internal-url: ${SYNC_INTERNAL_URL:http://localhost:4002}

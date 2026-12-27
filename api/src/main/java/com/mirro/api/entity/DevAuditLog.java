@@ -29,6 +29,10 @@ public class DevAuditLog {
     @Column(length = 600)
     private String details;
 
+    @Column(name = "details_encrypted", nullable = false)
+    @Builder.Default
+    private boolean detailsEncrypted = false;
+
     @Column(name = "created_at", nullable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

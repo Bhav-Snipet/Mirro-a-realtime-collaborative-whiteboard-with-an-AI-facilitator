@@ -4,13 +4,18 @@ import com.mirro.api.common.ApiException;
 import com.mirro.api.common.BoardRole;
 import com.mirro.api.config.MirroProperties;
 import com.mirro.api.entity.Board;
+import com.mirro.api.entity.DevAuditLog;
+import com.mirro.api.entity.User;
 import com.mirro.api.repository.*;
+import com.mirro.api.security.AesGcmCryptoService;
 import com.mirro.api.security.CurrentUser;
+import com.mirro.api.security.JwtService;
 import com.mirro.api.service.AccessService;
 import com.mirro.api.service.DevAuditService;
 import com.mirro.api.service.SyncGateway;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.lang.management.ManagementFactory;
@@ -32,6 +37,40 @@ public class DevController {
     private final DevAuditService auditService;
     private final AccessService accessService;
     private final SyncGateway syncGateway;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final AesGcmCryptoService cryptoService;
+
+    @PostMapping("/login")
+    public Map<String, Object> devLogin(@RequestBody DevLoginRequest req) {
+        requireDevMode();
+        if (req == null || req.email() == null || req.password() == null) {
+            throw ApiException.badRequest("Email and password are required");
+        }
+        String email = req.email().trim().toLowerCase();
+        User dev = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> ApiException.unauthorized("Invalid developer credentials"));
+        if (!dev.isDeveloper() || dev.getPasswordHash() == null
+                || !passwordEncoder.matches(req.password(), dev.getPasswordHash())) {
+            throw ApiException.unauthorized("Invalid developer credentials");
+        }
+        dev.setLastLoginAt(Instant.now());
+        userRepository.save(dev);
+        String token = jwtService.issueToken(dev.getId(), dev.getEmail(), dev.getDisplayName(), false);
+        auditService.record(dev.getId(), "DEV_LOGIN", null, "Developer unlocked Observatory");
+        return Map.of(
+                "token", token,
+                "user", Map.of(
+                        "id", dev.getId(),
+                        "email", dev.getEmail(),
+                        "displayName", dev.getDisplayName(),
+                        "avatarColor", dev.getAvatarColor(),
+                        "isDeveloper", true
+                )
+        );
+    }
+
+    public record DevLoginRequest(String email, String password) {}
 
     @GetMapping("/health")
     public Map<String, Object> publicHealth() {
@@ -93,7 +132,24 @@ public class DevController {
                 "aiFailed", aiJobRepository.countByStatus("FAILED")
         ));
         out.put("syncNodes", syncGateway.probeClusterHealth());
-        out.put("recentAudits", auditLogRepository.findTop40ByOrderByCreatedAtDesc());
+        List<Map<String, Object>> audits = auditLogRepository.findTop40ByOrderByCreatedAtDesc().stream()
+                .map(a -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", a.getId());
+                    row.put("action", a.getAction());
+                    row.put("encryptedAtRest", a.isDetailsEncrypted());
+                    row.put("details", a.isDetailsEncrypted() ? cryptoService.decrypt(a.getDetails()) : a.getDetails());
+                    row.put("createdAt", a.getCreatedAt());
+                    return row;
+                }).toList();
+        out.put("recentAudits", audits);
+        out.put("security", Map.of(
+                "passwordHash", "BCrypt (cost 12)",
+                "auditEncryption", "AES-256-GCM",
+                "firewallHeaders", "CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy",
+                "rateLimit", "30 auth/min · 600 api/min per IP",
+                "accountLockout", "5 failed attempts -> 15m lock"
+        ));
         out.put("timestamp", Instant.now().toString());
         return out;
     }

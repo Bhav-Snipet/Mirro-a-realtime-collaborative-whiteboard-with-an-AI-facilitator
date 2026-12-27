@@ -52,6 +52,7 @@ export function DevObservatoryPage() {
   // Users state
   const [users, setUsers] = useState<any[]>([]);
   const [blockReason, setBlockReason] = useState('Policy violation / abuse');
+  const [cleaningEval, setCleaningEval] = useState(false);
 
   // Integrity suite state
   const [integrity, setIntegrity] = useState<any>(null);
@@ -195,6 +196,21 @@ export function DevObservatoryPage() {
       toast.error(err?.response?.data?.error || 'Failed to update lifecycle');
     } finally {
       setSavingLifecycle(false);
+    }
+  };
+
+  const cleanupEvalData = async () => {
+    setCleaningEval(true);
+    try {
+      const res = await api.post('/dev/cleanup-eval', {}, { headers: devAuthHeaders() });
+      toast.success(`Cleaned ${res.data.deletedBoards} eval boards & ${res.data.deletedUsers} QA users`);
+      void loadUsers();
+      void loadCrdtStats();
+      void loadTelemetry(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Cleanup failed');
+    } finally {
+      setCleaningEval(false);
     }
   };
 
@@ -624,7 +640,18 @@ export function DevObservatoryPage() {
                 <h2 className="font-display text-base font-bold text-white">User Access &amp; Block / Unblock</h2>
                 <p className="text-xs text-slate-300">Blocking revokes active JWT sessions <strong className="text-rose-300">immediately</strong> on the server via <code className="font-mono">JwtAuthFilter</code>.</p>
               </div>
-              <input value={blockReason} onChange={(e) => setBlockReason(e.target.value)} placeholder="Default block reason" className="w-64 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+              <div className="flex flex-wrap items-center gap-2">
+                <input value={blockReason} onChange={(e) => setBlockReason(e.target.value)} placeholder="Default block reason" className="w-56 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+                <button
+                  type="button"
+                  disabled={cleaningEval}
+                  onClick={() => void cleanupEvalData()}
+                  className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-45"
+                  title="Removes temporary eval boards and qa-*/blk-* test accounts only"
+                >
+                  {cleaningEval ? 'Cleaning…' : 'Clean QA / Eval Data'}
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 max-h-[460px] space-y-2 overflow-y-auto">

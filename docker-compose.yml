@@ -46,6 +46,9 @@ services:
       SYNC_INTERNAL_URL: http://sync-1:4001
       SYNC_PEER_URLS: http://sync-1:4001,http://sync-2:4002
       REDIS_URL: redis://redis:6379
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      DEV_LOGIN_EMAIL: ${DEV_LOGIN_EMAIL:-dev@mirro.local}
+      DEV_LOGIN_PASSWORD: ${DEV_LOGIN_PASSWORD:-MirroDev@2026}
       ENABLE_EMBEDDED_WORKER: ${ENABLE_EMBEDDED_WORKER:-false}
     ports:
       - "${API_PORT:-8090}:8090"
@@ -116,7 +119,7 @@ services:
       SYNC_INTERNAL_URL: http://sync-2:4002
       INTERNAL_KEY: ${INTERNAL_KEY:-dev-only-internal-service-key-override-in-prod}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

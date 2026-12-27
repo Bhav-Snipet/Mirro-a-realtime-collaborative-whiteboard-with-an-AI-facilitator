@@ -56,35 +56,102 @@ public class JobProcessor {
 
             switch (job.kind()) {
                 case "CLUSTER" -> {
-                    queue.updateProgress(job.id(), 55, "Grouping sticky notes into themes…");
+                    queue.updateProgress(job.id(), 55, geminiClient.isConfigured()
+                            ? "Clustering sticky notes with Gemini…"
+                            : "Grouping sticky notes into themes…");
                     List<BoardObj> stickies = filterSelectedStickies(objects, params);
                     if (stickies.isEmpty()) {
                         throw new IllegalArgumentException("No sticky notes found to cluster");
                     }
                     double cx = stickies.stream().mapToDouble(BoardObj::x).min().orElse(100);
                     double cy = stickies.stream().mapToDouble(BoardObj::y).min().orElse(100);
-                    var res = offlineEngine.clusterStickies(stickies, cx, cy);
+                    Optional<Map<String, List<String>>> gemClusters = geminiClient.clusterWithGemini(stickies);
+                    String usedEngine;
+                    List<Map<String, Object>> ops;
+                    Object themes;
+                    String note;
+                    if (gemClusters.isPresent()) {
+                        usedEngine = geminiClient.modelName();
+                        Map<String, BoardObj> byId = new LinkedHashMap<>();
+                        stickies.forEach(s -> byId.put(s.id(), s));
+                        ops = new ArrayList<>();
+                        themes = new ArrayList<>(gemClusters.get().keySet());
+                        int col = 0;
+                        for (var entry : gemClusters.get().entrySet()) {
+                            String frameId = "ai_cl_" + UUID.randomUUID().toString().substring(0, 6);
+                            double fx = cx + col * 300;
+                            List<String> ids = entry.getValue();
+                            ops.add(Map.of("op", "create", "id", frameId, "fields", Map.of(
+                                    "type", "frame", "x", fx, "y", cy, "w", 268, "h", Math.max(220, 76 + ids.size() * 162),
+                                    "text", entry.getKey() + " (" + usedEngine + ")",
+                                    "color", "rgba(16,185,129,0.10)", "zIndex", 0
+                            )));
+                            for (int i = 0; i < ids.size(); i++) {
+                                if (byId.containsKey(ids.get(i))) {
+                                    ops.add(Map.of("op", "update", "id", ids.get(i), "fields", Map.of(
+                                            "x", fx + 24, "y", cy + 56 + i * 162, "parentFrameId", frameId
+                                    )));
+                                }
+                            }
+                            col++;
+                        }
+                        note = "Clustered by Google Gemini (" + usedEngine + ")";
+                    } else {
+                        var res = offlineEngine.clusterStickies(stickies, cx, cy);
+                        usedEngine = res.engine();
+                        ops = res.ops();
+                        themes = res.themes();
+                        note = "Offline keyword clustering (set GEMINI_API_KEY for live Gemini mode)";
+                    }
                     queue.updateProgress(job.id(), 82, "Applying single CRDT transaction…");
-                    clients.applyAiPlan(job.boardId(), job.id(), job.requestedBy(), job.kind(), res.engine(), res.ops());
-                    queue.completeJob(job.id(), res.engine(), mapper.writeValueAsString(Map.of(
-                            "engine", res.engine(),
-                            "note", "Offline keyword clustering (set GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY for LLM mode)",
-                            "themes", res.themes(),
+                    clients.applyAiPlan(job.boardId(), job.id(), job.requestedBy(), job.kind(), usedEngine, ops);
+                    queue.completeJob(job.id(), usedEngine, mapper.writeValueAsString(Map.of(
+                            "engine", usedEngine,
+                            "note", note,
+                            "themes", themes,
                             "clusteredCount", stickies.size()
                     )));
                 }
                 case "DIAGRAM" -> {
                     String prompt = String.valueOf(params.getOrDefault("prompt", "URL shortener architecture"));
-                    queue.updateProgress(job.id(), 55, "Synthesizing editable diagram layout…");
-                    var res = offlineEngine.planDiagram(prompt, objects.isEmpty() ? 100 : originX, objects.isEmpty() ? 100 : originY);
+                    queue.updateProgress(job.id(), 55, geminiClient.isConfigured()
+                            ? "Designing editable architecture diagram with Gemini…"
+                            : "Synthesizing editable diagram layout…");
+                    double ox = objects.isEmpty() ? 100 : originX;
+                    double oy = objects.isEmpty() ? 100 : originY;
+                    Optional<Map<String, Object>> gemDiag = geminiClient.planDiagramWithGemini(prompt, ox, oy);
+                    String usedEngine;
+                    String title;
+                    int nodeCount;
+                    int edgeCount;
+                    List<Map<String, Object>> ops;
+                    String note;
+                    if (gemDiag.isPresent()) {
+                        usedEngine = geminiClient.modelName();
+                        title = String.valueOf(gemDiag.get().get("title"));
+                        nodeCount = ((Number) gemDiag.get().get("nodeCount")).intValue();
+                        edgeCount = ((Number) gemDiag.get().get("edgeCount")).intValue();
+                        @SuppressWarnings("unchecked")
+                        List<Map<String, Object>> gOps = (List<Map<String, Object>>) gemDiag.get().get("ops");
+                        ops = gOps;
+                        note = "Generated by Google Gemini (" + usedEngine + ")";
+                    } else {
+                        var res = offlineEngine.planDiagram(prompt, ox, oy);
+                        usedEngine = res.engine();
+                        title = res.title();
+                        nodeCount = res.nodeCount();
+                        edgeCount = res.edgeCount();
+                        ops = res.ops();
+                        note = "Offline architecture blueprint engine";
+                    }
                     queue.updateProgress(job.id(), 82, "Applying diagram as undoable CRDT batch…");
-                    clients.applyAiPlan(job.boardId(), job.id(), job.requestedBy(), job.kind(), res.engine(), res.ops());
-                    queue.completeJob(job.id(), res.engine(), mapper.writeValueAsString(Map.of(
-                            "engine", res.engine(),
-                            "title", res.title(),
-                            "nodeCount", res.nodeCount(),
-                            "edgeCount", res.edgeCount(),
-                            "note", "Offline architecture blueprint engine"
+                    clients.applyAiPlan(job.boardId(), job.id(), job.requestedBy(), job.kind(), usedEngine, ops);
+                    queue.completeJob(job.id(), usedEngine, mapper.writeValueAsString(Map.of(
+                            "engine", usedEngine,
+                            "title", title,
+                            "nodeCount", nodeCount,
+                            "edgeCount", edgeCount,
+                            "note", note
                     )));
                 }
                 case "SUMMARY" -> {

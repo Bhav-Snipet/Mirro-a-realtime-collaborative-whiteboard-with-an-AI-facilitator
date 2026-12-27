@@ -147,6 +147,27 @@ public class DevOpsController {
         return result;
     }
 
+    /**
+     * One-click cleanup for temporary automated eval / QA / smoke-test records.
+     * Never deletes real user accounts, the developer account, or the Mirro AI system user.
+     */
+    @PostMapping("/cleanup-eval")
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> cleanupEvalData() {
+        User dev = requireDeveloper();
+        String tempUserClause = """
+                is_system = false AND is_developer = false AND (
+                    is_eval = true OR email LIKE 'qa-%@mirro.test' OR email LIKE 'blk-%@mirro.test' OR email LIKE 'sec-%@mirro.test'
+                )
+                """;
+        int evalBoards = jdbc.update("DELETE FROM boards WHERE title LIKE 'Eval Board %' OR created_by IN (SELECT id FROM users WHERE " + tempUserClause + ")");
+        jdbc.update("DELETE FROM workspaces WHERE owner_id IN (SELECT id FROM users WHERE " + tempUserClause + ")");
+        int tempUsers = jdbc.update("DELETE FROM users WHERE " + tempUserClause);
+        auditService.record(dev.getId(), "CLEANUP_EVAL_DATA", null,
+                "Removed " + evalBoards + " eval boards and " + tempUsers + " temporary QA/eval users");
+        return Map.of("deletedBoards", evalBoards, "deletedUsers", tempUsers);
+    }
+
     private long toLong(Object v) {
         return v instanceof Number n ? n.longValue() : 0L;
     }

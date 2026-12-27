@@ -212,5 +212,112 @@ public class GeminiLlmClient {
         }
         return Optional.of(Map.of("summary", summary, "actionItems", actions));
     }
+
+    /**
+     * Asks Gemini to design an editable multi-layer system architecture diagram with
+     * clean positioned nodes and labelled directional connectors.
+     */
+    public Optional<Map<String, Object>> planDiagramWithGemini(String prompt, double originX, double originY) {
+        if (!isConfigured() || prompt == null || prompt.isBlank()) return Optional.empty();
+        String task = "Design a clean system architecture diagram for the request below. "
+                + "Use 5 to 8 nodes arranged in 3 to 4 layers (layer 0 = clients, layer 1 = gateway/edge, "
+                + "layer 2 = services, layer 3 = databases/queues/cache). "
+                + "Return JSON ONLY: {\"title\":\"...\",\"nodes\":[{\"id\":\"n1\",\"label\":\"...\",\"type\":\"rect|ellipse\",\"layer\":0,\"color\":\"#4F46E5\"}],"
+                + "\"edges\":[{\"from\":\"n1\",\"to\":\"n2\",\"label\":\"HTTPS\"}]}.";
+        Optional<JsonNode> json = generateStructuredJson(
+                "You are a principal software architect generating clean, readable whiteboard diagrams.",
+                prompt,
+                task
+        );
+        if (json.isEmpty()) return Optional.empty();
+        JsonNode nodesArr = json.get().path("nodes");
+        if (!nodesArr.isArray() || nodesArr.size() < 2) return Optional.empty();
+
+        String title = json.get().path("title").asText(prompt).trim();
+        Map<Integer, List<JsonNode>> byLayer = new TreeMap<>();
+        for (JsonNode n : nodesArr) {
+            int layer = Math.max(0, Math.min(4, n.path("layer").asInt(1)));
+            byLayer.computeIfAbsent(layer, k -> new ArrayList<>()).add(n);
+        }
+
+        String frameId = "ai_diag_" + UUID.randomUUID().toString().substring(0, 6);
+        int maxRows = byLayer.values().stream().mapToInt(List::size).max().orElse(1);
+        int layers = byLayer.size();
+        double colGap = 250;
+        double rowGap = 130;
+        double frameW = Math.max(540, layers * colGap + 40);
+        double frameH = Math.max(300, maxRows * rowGap + 90);
+
+        List<Map<String, Object>> ops = new ArrayList<>();
+        ops.add(Map.of("op", "create", "id", frameId, "fields", Map.of(
+                "type", "frame", "x", originX, "y", originY, "w", frameW, "h", frameH,
+                "text", title + " (" + modelName() + ")",
+                "color", "rgba(99,102,241,0.09)", "zIndex", 0
+        )));
+
+        Map<String, String> aliasToId = new LinkedHashMap<>();
+        Set<String> palette = Set.of("#334155", "#4338CA", "#4F46E5", "#6D28D9", "#0E7490", "#047857", "#B45309", "#9F1239");
+        String[] defaults = {"#334155", "#4338CA", "#4F46E5", "#047857", "#B45309"};
+
+        int colIdx = 0;
+        for (var entry : byLayer.entrySet()) {
+            List<JsonNode> colNodes = entry.getValue();
+            double startY = originY + (frameH - (colNodes.size() - 1) * rowGap) / 2.0 - 20;
+            for (int rowIdx = 0; rowIdx < colNodes.size(); rowIdx++) {
+                JsonNode n = colNodes.get(rowIdx);
+                String alias = n.path("id").asText("n" + colIdx + "_" + rowIdx);
+                String realId = "ai_n_" + UUID.randomUUID().toString().substring(0, 8);
+                aliasToId.put(alias, realId);
+                String type = "ellipse".equalsIgnoreCase(n.path("type").asText("rect")) ? "ellipse" : "rect";
+                String color = n.path("color").asText("").trim();
+                if (!palette.contains(color.toUpperCase(Locale.ROOT)) && !palette.contains(color)) {
+                    color = defaults[Math.min(colIdx, defaults.length - 1)];
+                }
+                Map<String, Object> fields = new LinkedHashMap<>();
+                fields.put("type", type);
+                fields.put("x", Math.round(originX + 36 + colIdx * colGap));
+                fields.put("y", Math.round(startY + rowIdx * rowGap));
+                fields.put("w", 180);
+                fields.put("h", 74);
+                fields.put("text", n.path("label").asText("Service"));
+                fields.put("color", color);
+                fields.put("strokeColor", "#A5B4FC");
+                fields.put("parentFrameId", frameId);
+                fields.put("zIndex", 2);
+                ops.add(Map.of("op", "create", "id", realId, "fields", fields));
+            }
+            colIdx++;
+        }
+
+        int edgeCount = 0;
+        JsonNode edgesArr = json.get().path("edges");
+        if (edgesArr.isArray()) {
+            for (JsonNode e : edgesArr) {
+                String fromId = aliasToId.get(e.path("from").asText(""));
+                String toId = aliasToId.get(e.path("to").asText(""));
+                if (fromId == null || toId == null || fromId.equals(toId)) continue;
+                Map<String, Object> fields = new LinkedHashMap<>();
+                fields.put("type", "connector");
+                fields.put("x", 0);
+                fields.put("y", 0);
+                fields.put("w", 10);
+                fields.put("h", 10);
+                fields.put("text", e.path("label").asText(""));
+                fields.put("color", "#818CF8");
+                fields.put("fromId", fromId);
+                fields.put("toId", toId);
+                fields.put("zIndex", 1);
+                ops.add(Map.of("op", "create", "fields", fields));
+                edgeCount++;
+            }
+        }
+
+        return Optional.of(Map.of(
+                "title", title,
+                "nodeCount", aliasToId.size(),
+                "edgeCount", edgeCount,
+                "ops", ops
+        ));
+    }
 }
 

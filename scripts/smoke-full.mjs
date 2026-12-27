@@ -4,8 +4,8 @@
 const base = (process.argv[2] || 'http://localhost:5173').replace(/\/+$/, '');
 
 async function waitForJob(boardId, jobId, headers) {
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 400));
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 500));
     const res = await fetch(`${base}/api/boards/${boardId}/ai/jobs/${jobId}`, { headers });
     const state = await res.json();
     if (state.status === 'COMPLETED' || state.status === 'FAILED') return state;

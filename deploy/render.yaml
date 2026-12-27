@@ -12,10 +12,20 @@ services:
         value: "true"
       - key: DEV_MODE
         value: "true"
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "true"
       - key: JWT_SECRET
         generateValue: true
       - key: INTERNAL_KEY
         generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DEV_LOGIN_EMAIL
+        sync: false
+      - key: DEV_LOGIN_PASSWORD
+        sync: false
       - key: SPRING_DATASOURCE_URL
         sync: false
       - key: SPRING_DATASOURCE_USERNAME

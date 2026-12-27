@@ -13,6 +13,15 @@ Write-Host "   MIRRO STUDIO - LOCAL LAUNCHER" -ForegroundColor Yellow
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
+# 0. Load local .env secrets (gitignored) into process env for worker/api
+$EnvFile = Join-Path $Root ".env"
+if (Test-Path $EnvFile) {
+    Get-Content $EnvFile | Where-Object { $_ -match "^[A-Z0-9_]+=" } | ForEach-Object {
+        $k, $v = $_ -split "=", 2
+        Set-Item -Path "Env:$k" -Value $v.Trim()
+    }
+}
+
 # 1. Clear stale listeners on 8090/4001/5173 (fallback to 8091 if 8090 is held by another system app)
 $ApiPort = 8090
 Write-Host " [1/5] Checking ports (8090, 4001, 5173)..." -ForegroundColor Gray

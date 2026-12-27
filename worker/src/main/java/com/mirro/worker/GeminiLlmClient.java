@@ -33,12 +33,12 @@ public class GeminiLlmClient {
 
     public GeminiLlmClient(
             @Value("${mirro.ai.gemini-api-key:}") String apiKey,
-            @Value("${mirro.ai.gemini-model:gemini-2.5-flash}") String model,
+            @Value("${mirro.ai.gemini-model:gemini-3.5-flash-lite}") String model,
             @Value("${mirro.ai.gemini-base-url:https://generativelanguage.googleapis.com}") String baseUrl,
             ObjectMapper mapper
     ) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.model = model == null || model.isBlank() ? "gemini-2.5-flash" : model.trim();
+        this.model = model == null || model.isBlank() ? "gemini-3.5-flash-lite" : model.trim();
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.mapper = mapper;
     }

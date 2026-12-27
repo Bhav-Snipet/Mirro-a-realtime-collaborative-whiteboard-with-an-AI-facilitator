@@ -95,7 +95,7 @@ export function AiPanel({
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
         <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-2 text-[11px] leading-relaxed text-cyan-100">
-          Works with zero keys via our built-in deterministic engine (clearly badged on each result). Add <code className="font-mono text-cyan-300">GEMINI_API_KEY</code>, <code className="font-mono text-cyan-300">ANTHROPIC_API_KEY</code>, or <code className="font-mono text-cyan-300">OPENAI_API_KEY</code> for LLM mode.
+          Every AI edit syncs live to your team and stays undoable with <kbd className="rounded bg-slate-900/80 px-1 py-0.5 font-mono text-[10px] text-cyan-200">Ctrl+Z</kbd>. Powered by <strong className="text-white">Gemini</strong> with automatic offline fallback — the active engine is shown on each result.
         </div>
 
         {/* 1. Cluster Stickies */}

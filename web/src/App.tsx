@@ -7,6 +7,8 @@ import { BoardPage } from '@/pages/BoardPage';
 import { JoinPage } from '@/pages/JoinPage';
 import { DevObservatoryPage } from '@/pages/DevObservatoryPage';
 import { FloatingDevSwitcher } from '@/components/FloatingDevSwitcher';
+import { PlatformLockGate } from '@/components/PlatformLockGate';
+import { FeedbackLauncher } from '@/components/FeedbackModal';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -25,15 +27,18 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<AuthPage />} />
-          <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
-          <Route path="/boards/:boardId" element={<Protected><BoardPage /></Protected>} />
-          <Route path="/join/:token" element={<Protected><JoinPage /></Protected>} />
-          <Route path="/dev" element={<DevObservatoryPage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-        <FloatingDevSwitcher />
+        <PlatformLockGate>
+          <Routes>
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
+            <Route path="/boards/:boardId" element={<Protected><BoardPage /></Protected>} />
+            <Route path="/join/:token" element={<Protected><JoinPage /></Protected>} />
+            <Route path="/dev" element={<DevObservatoryPage />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+          <FeedbackLauncher />
+          <FloatingDevSwitcher />
+        </PlatformLockGate>
         <Toaster
           position="bottom-center"
           containerStyle={{ bottom: 68 }}

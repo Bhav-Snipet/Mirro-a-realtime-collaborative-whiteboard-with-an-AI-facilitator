@@ -1,5 +1,6 @@
 package com.mirro.api.security;
 
+import com.mirro.api.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,6 +19,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(
@@ -30,6 +32,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             String token = header.substring(7).trim();
             AuthPrincipal principal = jwtService.parseToken(token);
             if (principal != null) {
+                boolean isBlocked = userRepository.findById(principal.userId())
+                        .map(u -> u.isBlocked())
+                        .orElse(false);
+                if (isBlocked) {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"error\":\"Account suspended by platform administrator\",\"code\":\"ACCOUNT_BLOCKED\"}");
+                    return;
+                }
                 var auth = new UsernamePasswordAuthenticationToken(
                         principal,
                         null,

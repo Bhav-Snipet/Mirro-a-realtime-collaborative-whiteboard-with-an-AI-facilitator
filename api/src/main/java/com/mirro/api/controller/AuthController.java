@@ -114,6 +114,11 @@ public class AuthController {
         if (user.isSystem() || user.isEval() || user.getPasswordHash() == null) {
             throw ApiException.unauthorized("Invalid email or password");
         }
+        if (user.isBlocked()) {
+            throw ApiException.forbidden(user.getBlockedReason() != null && !user.getBlockedReason().isBlank()
+                    ? "Account suspended: " + user.getBlockedReason()
+                    : "Your account has been suspended by the platform administrator.");
+        }
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(Instant.now())) {
             throw ApiException.forbidden("Account temporarily locked after repeated failed logins. Try again in a few minutes.");
         }

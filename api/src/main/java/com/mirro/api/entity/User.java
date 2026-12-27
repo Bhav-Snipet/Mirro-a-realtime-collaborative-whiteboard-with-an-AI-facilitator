@@ -58,6 +58,16 @@ public class User {
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean blocked = false;
+
+    @Column(name = "blocked_reason", length = 320)
+    private String blockedReason;
+
+    @Column(name = "blocked_at")
+    private Instant blockedAt;
+
     @Column(name = "created_at", nullable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

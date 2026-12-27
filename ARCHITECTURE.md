@@ -39,7 +39,7 @@ Mirro intentionally separates **spatial collaborative state** (binary CRDT) from
   - `aiBatches`: `Y.Map<jobId, { userId, kind, engine, createdIds[], updatedIds[], ts }>` — tracks AI edits for requester-scoped undo.
   - `meta`: `Y.Map` holding `commentsRev` (integer bumped on REST comment changes to trigger live refetch without bypassing API RBAC).
 
-- **PostgreSQL Schema (Flyway `V1`–`V5`, owned exclusively by `api`):**
+- **PostgreSQL Schema (Flyway `V1`–`V7`, owned exclusively by `api`):**
 
 ```mermaid
 erDiagram
@@ -57,6 +57,8 @@ erDiagram
     boards ||--o{ ai_jobs : queue
     ai_jobs ||--o| ai_applied_jobs : "exact-once lock"
     users ||--o{ dev_audit_logs : records
+    users ||--o{ feedback_reports : submits
+    platform_lifecycle
 ```
 
 ---
@@ -95,7 +97,8 @@ erDiagram
 - **Encryption at Rest:** `AesGcmCryptoService` uses authenticated **`AES-256-GCM`** with a random 96-bit IV per value to encrypt sensitive audit metadata (`dev_audit_logs.details`) in PostgreSQL (Flyway `V6`).
 - **Application Firewall:** `SecurityHeadersFilter` attaches OWASP headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Referrer-Policy`, `Permissions-Policy: microphone=(self)`) and `RateLimitFilter` enforces sliding-window IP limits (`30 auth/min`, `600 api/min` → `429`).
 - **Developer Observatory Access:** `/dev` is gated behind `POST /api/dev/login` (`is_developer = true` BCrypt-12 account, env-configurable via `DEV_LOGIN_EMAIL` / `DEV_LOGIN_PASSWORD`), displaying active security posture and decrypted audit logs.
-- **Database Schema (`V1–V6`):** Managed exclusively by Flyway inside `api`, adding `V6__security_developer_role.sql` for developer login, lockout tracking, and encrypted audit flags.
+- **Database Schema (`V1–V7`):** Managed exclusively by Flyway inside `api`, adding `V6__security_developer_role.sql` (developer login, lockout tracking, encrypted audit flags) and `V7__lifecycle_blocking_feedback.sql` (`users.blocked` columns, `platform_lifecycle` lock gate, and `feedback_reports` with optional screenshot payload).
+- **Platform Ops & Feedback (`V7`):** `/dev` exposes live lifecycle mode switching (keeps `/dev` unlocked during maintenance/lockout), user block/unblock enforced on every request inside `JwtAuthFilter` (immediate token revocation), a 7-point integrity diagnostics suite (`POST /api/dev/diagnostics/run`), and a structured feedback/bug-report inbox (`POST /api/feedback`) with live screen capture.
 
 ---
 

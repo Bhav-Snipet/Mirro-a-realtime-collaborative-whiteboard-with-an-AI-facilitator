@@ -103,7 +103,8 @@ curl -X PATCH http://localhost:3000/api/boards/{board_id}/objects/{id} \
 | **Bonus: Voice to Sticky Notes** | Done | Web Speech API live dictation, pulsing waveform orb, auto sentence splitting, editable preview, single undoable CRDT batch. |
 | **Bonus: AI Design Critique** | Done | Analyzes board shapes/connectors, posts pinned severity-badged comments as non-loginable `Mirro AI` user, one-click bulk cleanup showing reply counts. |
 | **Bonus: 2-Instance Redis Cluster** | Done | `sync-1` and `sync-2` behind nginx round-robin, synced via Redis Pub/Sub with bidirectional state-vector re-sync on reconnect. |
-| **Extra: Dev Observatory (`/dev`)** | Done | Live multi-service health/latency telemetry, DB update counts, Redis status, Eval Hook playground, floating Dev Mode switcher. |
+| **Extra: Dev Observatory (`/dev`)** | Done | Protected by BCrypt-12 developer login (`dev@mirro.local` / `MirroDev@2026`). Includes 5 tabs: **Overview & Security** (latency, `AES-256-GCM` audit logs, Eval Hook runner), **Maintenance & Updates** (live platform lock gate for `ACTIVE`/`MAINTENANCE`/`UPDATE_ROLLOUT`/`HOTFIX`/`CRISIS_PAUSE`/`PAYMENT_HOLD`/`DISCONTINUED`), **Users** (block/unblock with immediate JWT revocation), **Integrity Tests** (7-point live system check), and **Feedback** inbox with screenshot lightbox. |
+| **Extra: Feedback & Bug Reporting** | Done | Accessible on every page via the floating **Feedback / Report** button. Supports Bug Report (with severity & predicted area), Compliment, Recommendation, and Security Concern — plus file upload and live **Capture Screen** (hides modal, captures live screen, and re-opens with preview attached). |
 
 ---
 

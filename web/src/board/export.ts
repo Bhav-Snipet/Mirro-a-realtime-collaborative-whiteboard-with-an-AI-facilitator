@@ -80,7 +80,7 @@ export function generateSvg(objects: BoardObject[], theme: CanvasTheme = 'bluepr
       const lineY0 = o.type === 'sticky' ? o.y + 30 : o.y + o.h / 2 - ((lines.length - 1) * 16) / 2 + 4;
       const anchor = o.type === 'sticky' ? 'start' : 'middle';
       const tx = o.type === 'sticky' ? o.x + 14 : o.x + o.w / 2;
-      const tspans = lines.map((ln, idx) => `<tspan x="${tx}" y="${lineY0 + idx * 17}">${escapeXml(ln)}</tspan>`).join('');
+      const tspans = lines.map((ln, idx) => `<tspan x="${tx}" y="${lineY0 + idx * 17}">${renderSvgMentionLine(ln, fill)}</tspan>`).join('');
       parts.push(`<text text-anchor="${anchor}" font-family="Inter,sans-serif" font-size="13" font-weight="500" fill="${textCol}">${tspans}</text>`);
     }
   }
@@ -385,6 +385,16 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
   ctx.closePath();
 }
 
+function renderSvgMentionLine(line: string, bgFill: string): string {
+  const mentionCol = getReadableTextColor(bgFill, 'blueprint') === '#0F172A' ? '#4338CA' : '#67E8F9';
+  return line
+    .split(/(@[\w.+\-]{2,40})/g)
+    .map((part) => (part.startsWith('@') && part.length > 2
+      ? `<tspan fill="${mentionCol}" font-weight="700">${escapeXml(part)}</tspan>`
+      : escapeXml(part)))
+    .join('');
+}
+
 function drawWrappedText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -412,7 +422,42 @@ function drawWrappedText(
   }
   const visible = lines.slice(0, 12);
   const startY = centeredVertical ? y - ((visible.length - 1) * lineHeight) / 2 : y;
-  visible.forEach((l, i) => ctx.fillText(l, x, startY + i * lineHeight));
+  const baseFill = String(ctx.fillStyle);
+  const isLightInk = baseFill.toUpperCase().includes('F8FAFC') || baseFill.toUpperCase().includes('FFF');
+  const mentionPillBg = isLightInk ? 'rgba(34,211,238,0.22)' : 'rgba(67,56,202,0.16)';
+  const mentionTextCol = isLightInk ? '#67E8F9' : '#3730A3';
+  const origAlign = ctx.textAlign;
+
+  visible.forEach((lineStr, i) => {
+    const ly = startY + i * lineHeight;
+    if (!lineStr.includes('@')) {
+      ctx.fillText(lineStr, x, ly);
+      return;
+    }
+    // Render line with glowing pill highlight behind every @mention token
+    const tokens = lineStr.split(/(@[\w.+\-]{2,40})/g).filter((t) => t.length > 0);
+    const totalW = ctx.measureText(lineStr).width;
+    let curX = origAlign === 'center' ? x - totalW / 2 : origAlign === 'right' ? x - totalW : x;
+    const origBaseline = ctx.textBaseline;
+    ctx.textAlign = 'left';
+    for (const tok of tokens) {
+      const tw = ctx.measureText(tok).width;
+      const isMention = /^@[\w.+\-]{2,40}$/.test(tok);
+      if (isMention) {
+        const py = origBaseline === 'middle' ? ly - lineHeight * 0.48 : ly - 1;
+        ctx.fillStyle = mentionPillBg;
+        roundRect(ctx, curX - 3, py, tw + 6, lineHeight * 0.94, 5);
+        ctx.fill();
+        ctx.fillStyle = mentionTextCol;
+      } else {
+        ctx.fillStyle = baseFill;
+      }
+      ctx.fillText(tok, curX, ly);
+      curX += tw;
+    }
+    ctx.fillStyle = baseFill;
+    ctx.textAlign = origAlign;
+  });
 }
 
 export function triggerDownload(blobOrUrl: Blob | string, filename: string) {

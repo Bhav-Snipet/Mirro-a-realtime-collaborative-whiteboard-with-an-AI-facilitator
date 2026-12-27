@@ -170,6 +170,51 @@ public class CommentService {
         return toDto(comment, author, new ArrayList<>(mentionedIds));
     }
 
+    /**
+     * Parses @mentions typed directly inside canvas sticky notes, shapes, or text objects
+     * and dispatches real notifications to matching board participants.
+     */
+    @Transactional
+    public Map<String, Object> notifyCanvasMentions(UUID boardId, UUID authorId, String objectId, String text) {
+        AccessService.BoardAccess access = accessService.requireBoardRole(boardId, authorId, BoardRole.EDITOR);
+        if (text == null || !text.contains("@")) {
+            return Map.of("notifiedCount", 0, "mentioned", List.of());
+        }
+        User author = userRepository.findById(authorId).orElseThrow();
+        Set<UUID> participantIds = getBoardParticipantIds(access.board());
+        List<User> participants = userRepository.findByIdIn(participantIds);
+        Set<UUID> matched = new LinkedHashSet<>();
+
+        Matcher matcher = MENTION_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String token = matcher.group(1).toLowerCase(Locale.ROOT);
+            for (User u : participants) {
+                if (u.getId().equals(authorId) || u.isSystem()) continue;
+                String nameKey = u.getDisplayName().toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+                String emailPrefix = u.getEmail().split("@")[0].toLowerCase(Locale.ROOT);
+                if (nameKey.equals(token) || emailPrefix.equals(token) || u.getEmail().equalsIgnoreCase(token)) {
+                    matched.add(u.getId());
+                }
+            }
+        }
+
+        List<String> names = new ArrayList<>();
+        Map<UUID, User> byId = participants.stream().collect(Collectors.toMap(User::getId, u -> u));
+        for (UUID targetId : matched) {
+            User target = byId.get(targetId);
+            if (target == null) continue;
+            names.add(target.getDisplayName());
+            notificationRepository.save(Notification.builder()
+                    .userId(targetId)
+                    .boardId(boardId)
+                    .kind("CANVAS_MENTION")
+                    .title(author.getDisplayName() + " mentioned you on the canvas")
+                    .message(truncate(text.trim(), 160))
+                    .build());
+        }
+        return Map.of("notifiedCount", matched.size(), "mentioned", names);
+    }
+
     @Transactional
     public Map<String, Object> setResolved(UUID boardId, UUID commentId, UUID userId, boolean resolved) {
         accessService.requireBoardRole(boardId, userId, BoardRole.COMMENTER);

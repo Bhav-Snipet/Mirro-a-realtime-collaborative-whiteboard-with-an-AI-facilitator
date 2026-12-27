@@ -63,6 +63,8 @@ export function BoardPage() {
   const [aiRunning, setAiRunning] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [participants, setParticipants] = useState<Array<{ id: string; displayName: string; email: string; avatarColor: string; role: string }>>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; objId: string } | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export function BoardPage() {
   const canComment = canEdit || board?.role === 'COMMENTER';
   const isOwner = board?.role === 'OWNER';
 
-  // Fetch board metadata & role
+  // Fetch board metadata & role + participants for canvas @mentions
   useEffect(() => {
     if (!boardId) return;
     api.get(`/boards/${boardId}`)
@@ -111,6 +113,9 @@ export function BoardPage() {
         toast.error('Board not found or access denied');
         navigate('/dashboard');
       });
+    api.get(`/boards/${boardId}/participants`)
+      .then((res) => setParticipants(res.data.participants || []))
+      .catch(() => {});
   }, [boardId, navigate]);
 
   // Connect Yjs CRDT + IndexedDB + WebSocket
@@ -645,10 +650,38 @@ export function BoardPage() {
 
   const commitTextEdit = () => {
     if (editingId) {
-      crdtRef.current?.updateObject(editingId, { text: editingText });
+      const textToSave = editingText;
+      const objId = editingId;
+      crdtRef.current?.updateObject(objId, { text: textToSave });
       setEditingId(null);
+      setMentionQuery(null);
+      if (boardId && textToSave.includes('@')) {
+        api.post(`/boards/${boardId}/mentions`, { objectId: objId, text: textToSave })
+          .then((res) => {
+            const count = Number(res.data?.notifiedCount || 0);
+            if (count > 0) {
+              toast.success(`Notified ${count} mentioned teammate${count === 1 ? '' : 's'}`);
+            }
+          })
+          .catch(() => {});
+      }
     }
   };
+
+  const insertCanvasMention = (displayName: string) => {
+    const clean = displayName.replace(/\s+/g, '');
+    setEditingText((prev) => `${prev.replace(/@[\w.+\-]*$/, '')}@${clean} `);
+    setMentionQuery(null);
+  };
+
+  const matchingMentions = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return participants.filter((p) =>
+      p.displayName.toLowerCase().replace(/\s+/g, '').includes(q)
+      || p.email.toLowerCase().includes(q)
+    ).slice(0, 6);
+  }, [mentionQuery, participants]);
 
   const focusObject = useCallback((objectId: string) => {
     const target = objectsRef.current.find((o) => o.id === objectId);
@@ -986,32 +1019,73 @@ export function BoardPage() {
             </div>
           )}
 
-          {/* Inline Double-Click Text Editor */}
+          {/* Inline Double-Click Text Editor with Canvas @Mention Autocomplete */}
           {editingObj && (
-            <textarea
-              autoFocus
-              value={editingText}
-              onChange={(e) => setEditingText(e.target.value)}
-              onBlur={commitTextEdit}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setEditingId(null);
-                if (e.key === 'Enter' && !e.shiftKey && editingObj.type !== 'sticky') {
-                  e.preventDefault();
-                  commitTextEdit();
-                }
-              }}
+            <div
               style={{
                 left: editingObj.x * camera.zoom + camera.x,
                 top: editingObj.y * camera.zoom + camera.y,
-                width: Math.max(140, editingObj.w * camera.zoom),
-                height: Math.max(46, editingObj.h * camera.zoom),
-                backgroundColor: editingObj.type === 'sticky' || (editingObj.color && !editingObj.color.startsWith('rgba') && editingObj.color !== 'transparent')
-                  ? editingObj.color
-                  : '#0F172A',
-                color: getReadableTextColor(editingObj.color, theme),
+                width: Math.max(180, editingObj.w * camera.zoom),
               }}
-              className="absolute z-40 resize-none rounded-lg border-2 border-indigo-400 p-2 text-xs font-medium shadow-2xl focus:outline-none"
-            />
+              className="absolute z-40"
+            >
+              <textarea
+                autoFocus
+                value={editingText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditingText(val);
+                  const m = val.match(/@([\w.+\-]*)$/);
+                  setMentionQuery(m ? m[1] : null);
+                }}
+                onBlur={() => {
+                  // Small delay so clicking a mention option fires before closing
+                  window.setTimeout(() => commitTextEdit(), 150);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setEditingId(null);
+                    setMentionQuery(null);
+                  } else if (e.key === 'Tab' && matchingMentions.length > 0) {
+                    e.preventDefault();
+                    insertCanvasMention(matchingMentions[0].displayName);
+                  } else if (e.key === 'Enter' && !e.shiftKey && editingObj.type !== 'sticky') {
+                    e.preventDefault();
+                    commitTextEdit();
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  height: Math.max(46, editingObj.h * camera.zoom),
+                  backgroundColor: editingObj.type === 'sticky' || (editingObj.color && !editingObj.color.startsWith('rgba') && editingObj.color !== 'transparent')
+                    ? editingObj.color
+                    : '#0F172A',
+                  color: getReadableTextColor(editingObj.color, theme),
+                }}
+                className="resize-none rounded-lg border-2 border-indigo-400 p-2 text-xs font-medium shadow-2xl focus:outline-none"
+                placeholder="Type text… use @ to mention teammates"
+              />
+              {mentionQuery !== null && matchingMentions.length > 0 && (
+                <div className="glass-panel mt-1 max-h-44 overflow-y-auto rounded-xl border border-cyan-500/40 p-1 shadow-2xl">
+                  <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-cyan-300">Mention on canvas (Tab to insert)</div>
+                  {matchingMentions.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        insertCanvasMention(p.displayName);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-100 hover:bg-indigo-500/25"
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.avatarColor }} />
+                      <span className="font-semibold">{p.displayName}</span>
+                      <span className="ml-auto rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">{p.role}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Floating Left Tool Dock */}

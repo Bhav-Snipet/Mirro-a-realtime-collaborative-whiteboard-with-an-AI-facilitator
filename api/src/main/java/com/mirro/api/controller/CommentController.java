@@ -110,6 +110,17 @@ public class CommentController {
         return Map.of("updated", updated);
     }
 
+    @PostMapping("/boards/{boardId}/mentions")
+    public Map<String, Object> canvasMentions(
+            @PathVariable UUID boardId,
+            @RequestBody CanvasMentionRequest req
+    ) {
+        UUID userId = CurrentUser.require().userId();
+        return commentService.notifyCanvasMentions(boardId, userId, req.objectId(), req.text());
+    }
+
+    public record CanvasMentionRequest(String objectId, String text) {}
+
     public record CreateCommentRequest(
             UUID parentId,
             String anchorObjectId,

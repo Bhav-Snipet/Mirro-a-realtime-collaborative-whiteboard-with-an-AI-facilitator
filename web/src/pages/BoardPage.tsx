@@ -6,7 +6,7 @@ import {
   MousePointer2, Hand, StickyNote, Square, Circle, Type, MoveRight, Frame, Pencil,
   Undo2, Redo2, Sparkles, MessageSquare, History, Download, LayoutTemplate, Share2,
   Mic, ArrowLeft, ZoomIn, ZoomOut, Maximize2, Trash2, Wifi, WifiOff, Palette, Zap,
-  Keyboard, X, Activity,
+  Keyboard, X, Activity, Plus,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -20,7 +20,7 @@ import { HistoryDialog } from '@/board/HistoryDialog';
 import { ExportDialog, ShareDialog, TemplatesDialog } from '@/board/Dialogs';
 import { VoiceStickyModal } from '@/board/VoiceStickyModal';
 import { Minimap } from '@/board/Minimap';
-import { STICKY_PALETTE, SHAPE_PALETTE } from '@/lib/contrast';
+import { STICKY_PALETTE, SHAPE_PALETTE, getReadableTextColor } from '@/lib/contrast';
 import { NotificationBell } from '@/components/NotificationBell';
 
 interface SpatialEntry {
@@ -64,6 +64,8 @@ export function BoardPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; objId: string } | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
   const [stats, setStats] = useState({ fps: 60, visible: 0, total: 0 });
   const [camera, setCamera] = useState<CameraState>({ x: 80, y: 80, zoom: 1 });
 
@@ -139,13 +141,14 @@ export function BoardPage() {
       onAiUndoCapture: (info) => toast.success(`AI ${info.kind.toLowerCase()} landed (${info.engine}) — synced live!`),
     });
     crdtRef.current = client;
-    // Auto-apply ?template=<id> when jumping from Dashboard Template Gallery or Live Demo
+    // Auto-apply ?template=<id> cleanly once when jumping from Dashboard Template Gallery or Live Demo
     const params = new URLSearchParams(window.location.search);
     const tplId = params.get('template');
     if (tplId && !templateAppliedRef.current) {
       const tpl = BOARD_TEMPLATES.find((t) => t.id === tplId);
       if (tpl) {
         templateAppliedRef.current = true;
+        window.history.replaceState({}, '', window.location.pathname);
         window.setTimeout(() => {
           if (objectsRef.current.length === 0 && crdtRef.current) {
             const keyToId = new Map<string, string>();
@@ -153,16 +156,21 @@ export function BoardPage() {
               const id = `tpl_${crypto.randomUUID().slice(0, 8)}`;
               keyToId.set(it.key, id);
               return {
-                id, type: it.type, x: 80 + it.x, y: 80 + it.y, w: it.w, h: it.h,
+                id, type: it.type, x: 80 + it.x, y: 110 + it.y, w: it.w, h: it.h,
                 text: it.text, color: it.color, strokeColor: it.strokeColor,
+                fontSize: it.fontSize,
                 zIndex: it.zIndex ?? 1,
                 fromId: it.fromKey ? keyToId.get(it.fromKey) : undefined,
                 toId: it.toKey ? keyToId.get(it.toKey) : undefined,
               };
             });
             crdtRef.current.batchCreate(batch);
+            const cw = containerRef.current?.clientWidth || 1200;
+            const ch = containerRef.current?.clientHeight || 720;
+            const zoom = Math.min(0.95, Math.max(0.55, Math.min(cw / 1280, ch / 700)));
+            setCamera({ x: 80, y: 80, zoom });
           }
-        }, 450);
+        }, 420);
       }
     }
     return () => {
@@ -247,6 +255,14 @@ export function BoardPage() {
 
         const selSet = new Set(selectedRef.current);
         for (const obj of visible) {
+          if (connectorFromRef.current === obj.id) {
+            oCtx.save();
+            oCtx.strokeStyle = '#22D3EE';
+            oCtx.lineWidth = 2.5 / cam.zoom;
+            oCtx.setLineDash([6 / cam.zoom, 4 / cam.zoom]);
+            oCtx.strokeRect(obj.x - 5, obj.y - 5, (obj.w || 40) + 10, (obj.h || 40) + 10);
+            oCtx.restore();
+          }
           if (selSet.has(obj.id)) {
             oCtx.strokeStyle = '#6366F1';
             oCtx.lineWidth = 2 / cam.zoom;
@@ -364,6 +380,14 @@ export function BoardPage() {
         setSelectedIds([]);
         return;
       }
+      if (e.key === 'Escape') {
+        setTool('select');
+        setAddMenuOpen(false);
+        setContextMenu(null);
+        connectorFromRef.current = null;
+        setConnectorSourceId(null);
+        return;
+      }
       if (e.key === '?') { setModal((m) => (m === 'shortcuts' ? 'none' : 'shortcuts')); return; }
       const map: Record<string, ToolType> = { v: 'select', h: 'pan', s: 'sticky', r: 'rect', o: 'ellipse', t: 'text', c: 'connector', f: 'frame', p: 'pen' };
       const mapped = map[e.key.toLowerCase()];
@@ -424,7 +448,8 @@ export function BoardPage() {
       if (hit) {
         if (!connectorFromRef.current) {
           connectorFromRef.current = hit.id;
-          toast('Click target shape to complete connector', { id: 'conn-hint' });
+          setConnectorSourceId(hit.id);
+          toast('Now click the target shape to connect', { id: 'conn-hint' });
         } else if (connectorFromRef.current !== hit.id) {
           crdtRef.current?.createObject({
             type: 'connector',
@@ -439,7 +464,9 @@ export function BoardPage() {
             zIndex: 1,
           });
           connectorFromRef.current = null;
+          setConnectorSourceId(null);
           setTool('select');
+          toast.success('Connector added', { id: 'conn-hint' });
         }
       }
       return;
@@ -663,11 +690,49 @@ export function BoardPage() {
     toast.success(`Spawned 2,000 objects in ${dt}ms! Try panning — R-Tree culled.`);
   };
 
+  const quickAddObject = (type: 'sticky' | 'rect' | 'ellipse' | 'text' | 'frame') => {
+    setAddMenuOpen(false);
+    if (!canEdit || !crdtRef.current) {
+      toast.error('Editor or Owner role required to add objects');
+      return;
+    }
+    const cw = containerRef.current?.clientWidth || 1000;
+    const ch = containerRef.current?.clientHeight || 640;
+    const jitter = ((objectsRef.current.length % 5) - 2) * 22;
+    const cx = Math.round((cw / 2 - camera.x) / camera.zoom + jitter);
+    const cy = Math.round((ch / 2 - camera.y) / camera.zoom + jitter);
+    const defaults: Record<string, Partial<BoardObject>> = {
+      sticky: { w: 200, h: 150, text: 'Double-click to edit', color: STICKY_PALETTE[objectsRef.current.length % STICKY_PALETTE.length].hex },
+      rect: { w: 180, h: 90, text: 'Component', color: '#4F46E5', strokeColor: '#A5B4FC' },
+      ellipse: { w: 156, h: 82, text: 'Client', color: '#0E7490', strokeColor: '#67E8F9' },
+      text: { w: 240, h: 38, text: 'Section Heading', color: 'transparent', fontSize: 20 },
+      frame: { w: 460, h: 300, text: 'Frame Section', color: 'rgba(99,102,241,0.10)', zIndex: 0 },
+    };
+    const d = defaults[type];
+    const id = crdtRef.current.createObject({
+      type,
+      x: Math.round(cx - (d.w || 180) / 2),
+      y: Math.round(cy - (d.h || 100) / 2),
+      w: d.w || 180,
+      h: d.h || 100,
+      text: d.text,
+      color: d.color,
+      strokeColor: d.strokeColor,
+      fontSize: d.fontSize,
+      zIndex: d.zIndex,
+    });
+    setSelectedIds([id]);
+    setTool('select');
+    toast.success(`Added ${type}`);
+  };
+
   const applyTemplate = (template: any) => {
     if (!crdtRef.current) return;
     const keyToId = new Map<string, string>();
-    const offsetX = Math.round(-camera.x / camera.zoom + 120);
-    const offsetY = Math.round(-camera.y / camera.zoom + 100);
+    const cw = containerRef.current?.clientWidth || 1200;
+    const ch = containerRef.current?.clientHeight || 720;
+    const offsetX = Math.round(-camera.x / camera.zoom + 110);
+    const offsetY = Math.round(-camera.y / camera.zoom + 110);
     const batch = template.items.map((it: any) => {
       const id = `tpl_${crypto.randomUUID().slice(0, 8)}`;
       keyToId.set(it.key, id);
@@ -681,12 +746,21 @@ export function BoardPage() {
         text: it.text,
         color: it.color,
         strokeColor: it.strokeColor,
+        fontSize: it.fontSize,
         zIndex: it.zIndex ?? 1,
         fromId: it.fromKey ? keyToId.get(it.fromKey) : undefined,
         toId: it.toKey ? keyToId.get(it.toKey) : undefined,
       };
     });
     crdtRef.current.batchCreate(batch);
+    const xs = batch.map((b: any) => b.x);
+    const ys = batch.map((b: any) => b.y);
+    const maxX = Math.max(...batch.map((b: any) => b.x + (b.w || 120)));
+    const maxY = Math.max(...batch.map((b: any) => b.y + (b.h || 80)));
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const fitZoom = Math.min(1, Math.max(0.45, Math.min((cw - 140) / Math.max(200, maxX - minX), (ch - 140) / Math.max(200, maxY - minY))));
+    setCamera({ zoom: fitZoom, x: Math.round(cw / 2 - ((minX + maxX) / 2) * fitZoom), y: Math.round(ch / 2 - ((minY + maxY) / 2) * fitZoom) });
     toast.success(`Added "${template.name}" template (1 undo step)`);
   };
 
@@ -734,6 +808,45 @@ export function BoardPage() {
           </button>
           {canEdit && (
             <>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAddMenuOpen((v) => !v)}
+                  className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-aurora transition hover:bg-indigo-500"
+                  title="Add object directly to canvas center"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </button>
+                {addMenuOpen && (
+                  <div className="glass-panel absolute right-0 top-10 z-50 w-48 overflow-hidden rounded-xl py-1.5 text-xs shadow-2xl">
+                    <button type="button" onClick={() => quickAddObject('sticky')} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <StickyNote className="h-3.5 w-3.5 text-amber-300" /> Sticky Note
+                    </button>
+                    <button type="button" onClick={() => quickAddObject('rect')} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <Square className="h-3.5 w-3.5 text-indigo-300" /> Rectangle
+                    </button>
+                    <button type="button" onClick={() => quickAddObject('ellipse')} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <Circle className="h-3.5 w-3.5 text-cyan-300" /> Ellipse
+                    </button>
+                    <button type="button" onClick={() => quickAddObject('text')} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <Type className="h-3.5 w-3.5 text-slate-200" /> Text Heading
+                    </button>
+                    <button type="button" onClick={() => quickAddObject('frame')} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <Frame className="h-3.5 w-3.5 text-violet-300" /> Frame Section
+                    </button>
+                    <button type="button" onClick={() => { setAddMenuOpen(false); setTool('connector'); toast('Click source shape, then target shape'); }} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-slate-100 hover:bg-indigo-500/20">
+                      <MoveRight className="h-3.5 w-3.5 text-emerald-300" /> Connector Arrow
+                    </button>
+                    <div className="my-1 border-t border-slate-700/60" />
+                    <button type="button" onClick={() => { setAddMenuOpen(false); setModal('voice'); }} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-cyan-200 hover:bg-indigo-500/20">
+                      <Mic className="h-3.5 w-3.5" /> Voice to Sticky
+                    </button>
+                    <button type="button" onClick={() => { setAddMenuOpen(false); setModal('templates'); }} className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-emerald-200 hover:bg-indigo-500/20">
+                      <LayoutTemplate className="h-3.5 w-3.5" /> From Template…
+                    </button>
+                  </div>
+                )}
+              </div>
               <button type="button" onClick={() => setModal('voice')} className="flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20">
                 <Mic className="h-3.5 w-3.5" /> Voice
               </button>
@@ -789,7 +902,7 @@ export function BoardPage() {
           <canvas ref={staticCanvasRef} className="absolute inset-0 h-full w-full" />
           <canvas
             ref={overlayCanvasRef}
-            onPointerDown={(e) => { setContextMenu(null); onPointerDown(e); }}
+            onPointerDown={(e) => { setContextMenu(null); setAddMenuOpen(false); onPointerDown(e); }}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onDoubleClick={onDoubleClick}
@@ -866,6 +979,13 @@ export function BoardPage() {
             <div className="ai-shimmer-ring pointer-events-none absolute inset-0 opacity-25 mix-blend-screen" />
           )}
 
+          {/* Active Tool Hint Pill (e.g. Connector step 1/2) */}
+          {canEdit && tool === 'connector' && (
+            <div className="glass-panel pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border-cyan-400/45 px-3.5 py-1 text-[11px] font-semibold text-cyan-200">
+              {connectorSourceId ? 'Connector: click target shape to finish (Esc to cancel)' : 'Connector: click source shape first (Esc to cancel)'}
+            </div>
+          )}
+
           {/* Inline Double-Click Text Editor */}
           {editingObj && (
             <textarea
@@ -873,14 +993,24 @@ export function BoardPage() {
               value={editingText}
               onChange={(e) => setEditingText(e.target.value)}
               onBlur={commitTextEdit}
-              onKeyDown={(e) => { if (e.key === 'Escape') setEditingId(null); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEditingId(null);
+                if (e.key === 'Enter' && !e.shiftKey && editingObj.type !== 'sticky') {
+                  e.preventDefault();
+                  commitTextEdit();
+                }
+              }}
               style={{
                 left: editingObj.x * camera.zoom + camera.x,
                 top: editingObj.y * camera.zoom + camera.y,
-                width: Math.max(120, editingObj.w * camera.zoom),
-                height: Math.max(48, editingObj.h * camera.zoom),
+                width: Math.max(140, editingObj.w * camera.zoom),
+                height: Math.max(46, editingObj.h * camera.zoom),
+                backgroundColor: editingObj.type === 'sticky' || (editingObj.color && !editingObj.color.startsWith('rgba') && editingObj.color !== 'transparent')
+                  ? editingObj.color
+                  : '#0F172A',
+                color: getReadableTextColor(editingObj.color, theme),
               }}
-              className="absolute z-40 resize-none rounded-lg border-2 border-indigo-400 bg-slate-950/95 p-2 text-xs text-white shadow-2xl focus:outline-none"
+              className="absolute z-40 resize-none rounded-lg border-2 border-indigo-400 p-2 text-xs font-medium shadow-2xl focus:outline-none"
             />
           )}
 

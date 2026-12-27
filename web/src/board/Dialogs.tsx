@@ -96,24 +96,65 @@ export function TemplatesDialog({
   onSelect: (template: BoardTemplate) => void;
   onClose: () => void;
 }) {
+  const categories = ['All', ...Array.from(new Set(BOARD_TEMPLATES.map((t) => t.category)))];
+  const [activeCat, setActiveCat] = useState('All');
+  const visible = activeCat === 'All' ? BOARD_TEMPLATES : BOARD_TEMPLATES.filter((t) => t.category === activeCat);
+
+  const renderPreview = (t: BoardTemplate) => {
+    const shapes = t.items.filter((i) => i.type !== 'connector' && i.type !== 'text');
+    if (shapes.length === 0) return null;
+    const minX = Math.min(...shapes.map((s) => s.x));
+    const minY = Math.min(...shapes.map((s) => s.y));
+    const maxX = Math.max(...shapes.map((s) => s.x + s.w));
+    const maxY = Math.max(...shapes.map((s) => s.y + s.h));
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    return (
+      <svg viewBox={`${minX - 16} ${minY - 16} ${w + 32} ${h + 32}`} className="mb-2.5 h-20 w-full rounded-lg border border-slate-800 bg-[#0B1120]">
+        {shapes.map((s) => (
+          s.type === 'ellipse'
+            ? <ellipse key={s.key} cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={s.color} opacity={0.9} />
+            : <rect key={s.key} x={s.x} y={s.y} width={s.w} height={s.h} rx={s.type === 'frame' ? 14 : 8} fill={s.color} stroke={s.type === 'frame' ? t.accent : 'none'} strokeWidth={s.type === 'frame' ? 8 : 0} strokeDasharray={s.type === 'frame' ? '22 14' : undefined} opacity={s.type === 'frame' ? 0.55 : 0.92} />
+        ))}
+      </svg>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="glass-panel w-full max-w-2xl rounded-2xl p-5">
+      <div className="glass-panel flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl p-5">
         <div className="flex items-center justify-between border-b border-slate-700/60 pb-3">
           <div className="flex items-center gap-2">
             <LayoutTemplate className="h-4 w-4 text-emerald-300" />
-            <h2 className="font-display text-base font-bold text-white">Board Templates</h2>
+            <h2 className="font-display text-base font-bold text-white">Board Templates ({BOARD_TEMPLATES.length})</h2>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {BOARD_TEMPLATES.map((t) => (
+
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCat(cat)}
+              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                activeCat === cat ? 'bg-indigo-600 text-white' : 'border border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+          {visible.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => { onSelect(t); onClose(); }}
-              className="group rounded-xl border border-slate-700/70 bg-slate-900/80 p-4 text-left transition hover:-translate-y-0.5 hover:border-indigo-400/60 hover:bg-slate-800/80"
+              className="group rounded-xl border border-slate-700/70 bg-slate-900/80 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-indigo-400/60 hover:bg-slate-800/80"
             >
+              {renderPreview(t)}
               <div className="flex items-center justify-between">
                 <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-950" style={{ backgroundColor: t.accent }}>
                   {t.category}

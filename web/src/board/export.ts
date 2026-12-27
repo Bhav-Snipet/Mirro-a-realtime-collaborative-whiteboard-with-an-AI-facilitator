@@ -75,7 +75,13 @@ export function generateSvg(objects: BoardObject[], theme: CanvasTheme = 'bluepr
     } else {
       const rx = o.type === 'sticky' ? 8 : 10;
       parts.push(`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="${rx}" fill="${fill}" stroke="${o.type === 'sticky' ? 'rgba(15,23,42,0.12)' : stroke}" stroke-width="1.5"/>`);
-      parts.push(`<text x="${o.x + 14}" y="${o.y + 30}" font-family="Inter,sans-serif" font-size="13" font-weight="500" fill="${textCol}">${label.slice(0, 120)}</text>`);
+      const maxChars = Math.max(14, Math.floor((o.w - 28) / 7));
+      const lines = wrapSvgLines(o.text ?? '', maxChars);
+      const lineY0 = o.type === 'sticky' ? o.y + 30 : o.y + o.h / 2 - ((lines.length - 1) * 16) / 2 + 4;
+      const anchor = o.type === 'sticky' ? 'start' : 'middle';
+      const tx = o.type === 'sticky' ? o.x + 14 : o.x + o.w / 2;
+      const tspans = lines.map((ln, idx) => `<tspan x="${tx}" y="${lineY0 + idx * 17}">${escapeXml(ln)}</tspan>`).join('');
+      parts.push(`<text text-anchor="${anchor}" font-family="Inter,sans-serif" font-size="13" font-weight="500" fill="${textCol}">${tspans}</text>`);
     }
   }
 
@@ -208,15 +214,18 @@ export function drawObjectPrimitive(
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     const midX = (x1 + x2) / 2;
-    if (from && to && Math.abs(x2 - x1) > 40) {
+    const isHorizBezier = Boolean(from && to && Math.abs(x2 - x1) > Math.abs(y2 - y1) && Math.abs(x2 - x1) > 40);
+    if (isHorizBezier) {
       ctx.bezierCurveTo(midX, y1, midX, y2, x2, y2);
     } else {
       ctx.lineTo(x2, y2);
     }
     ctx.stroke();
 
-    // Arrowhead
-    const angle = from && to && Math.abs(x2 - x1) > 40 ? Math.atan2(y2 - y2, x2 - midX || 1) : Math.atan2(y2 - y1, x2 - x1);
+    // Arrowhead (accurate tangent direction for both horizontal & vertical connectors)
+    const angle = isHorizBezier
+      ? (x2 >= x1 ? 0 : Math.PI)
+      : Math.atan2(y2 - y1, x2 - x1);
     const headLen = 10;
     ctx.beginPath();
     ctx.moveTo(x2, y2);
@@ -331,12 +340,38 @@ export function computeConnectorEndpoints(
     const fcy = from.y + from.h / 2;
     const tcx = to.x + to.w / 2;
     const tcy = to.y + to.h / 2;
-    if (tcx >= fcx) {
-      return [from.x + from.w, fcy, to.x, tcy];
+    const dx = tcx - fcx;
+    const dy = tcy - fcy;
+    if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+      // Primarily vertical layout (connect bottom <-> top centers cleanly)
+      return dy >= 0
+        ? [fcx, from.y + from.h, tcx, to.y]
+        : [fcx, from.y, tcx, to.y + to.h];
     }
-    return [from.x, fcy, to.x + to.w, tcy];
+    return dx >= 0
+      ? [from.x + from.w, fcy, to.x, tcy]
+      : [from.x, fcy, to.x + to.w, tcy];
   }
   return [o.x, o.y, o.x + (o.w || 80), o.y + (o.h || 0)];
+}
+
+function wrapSvgLines(text: string, maxChars: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    const words = para.split(' ');
+    let cur = '';
+    for (const w of words) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (next.length > maxChars && cur) {
+        out.push(cur);
+        cur = w;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) out.push(cur);
+  }
+  return out.slice(0, 10);
 }
 
 export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

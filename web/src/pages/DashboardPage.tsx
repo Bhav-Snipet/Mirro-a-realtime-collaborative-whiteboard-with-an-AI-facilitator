@@ -57,13 +57,17 @@ export function DashboardPage() {
 
   const createWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newWsName.trim()) return;
+    const name = newWsName.trim();
+    if (!name) {
+      toast.error('Enter a workspace name first');
+      return;
+    }
     try {
-      const res = await api.post('/workspaces', { name: newWsName.trim() });
+      const res = await api.post('/workspaces', { name });
       setNewWsName('');
       await loadWorkspaces();
       setSelectedWs(res.data.id);
-      toast.success('Workspace created');
+      toast.success(`Workspace "${name}" created`);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Could not create workspace');
     }
@@ -71,11 +75,16 @@ export function DashboardPage() {
 
   const createBoard = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedWs || !newBoardTitle.trim()) return;
+    const wsId = selectedWs || workspaces[0]?.id;
+    if (!wsId) {
+      toast.error('Create a workspace first before adding a board');
+      return;
+    }
+    const title = newBoardTitle.trim() || `Untitled Board ${boards.length + 1}`;
     try {
-      const res = await api.post(`/workspaces/${selectedWs}/boards`, { title: newBoardTitle.trim() });
+      const res = await api.post(`/workspaces/${wsId}/boards`, { title });
       setNewBoardTitle('');
-      toast.success('Board created');
+      toast.success(`Created "${title}"`);
       navigate(`/boards/${res.data.id}`);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Editor or Owner role required');
@@ -108,9 +117,13 @@ export function DashboardPage() {
   };
 
   const createFromTemplate = async (templateId: string, title: string) => {
-    if (!selectedWs) return;
+    const wsId = selectedWs || workspaces[0]?.id;
+    if (!wsId) {
+      toast.error('Create or select a workspace first');
+      return;
+    }
     try {
-      const res = await api.post(`/workspaces/${selectedWs}/boards`, {
+      const res = await api.post(`/workspaces/${wsId}/boards`, {
         title,
         description: `Started from ${title} template`,
       });
@@ -310,7 +323,7 @@ export function DashboardPage() {
               <h2 className="font-display text-base font-bold text-white">Start from a Template</h2>
               <span className="text-xs text-slate-400">— launches pre-built editable CRDT canvas</span>
             </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {BOARD_TEMPLATES.map((t) => (
                 <button
                   key={t.id}
@@ -319,9 +332,12 @@ export function DashboardPage() {
                   className="group glass-panel flex flex-col justify-between rounded-2xl p-3.5 text-left transition hover:-translate-y-0.5 hover:border-indigo-400/60"
                 >
                   <div>
-                    <span className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-950" style={{ backgroundColor: t.accent }}>
-                      {t.category}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-950" style={{ backgroundColor: t.accent }}>
+                        {t.category}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">{t.items.length} items</span>
+                    </div>
                     <div className="mt-2 font-display text-xs font-bold text-white group-hover:text-indigo-200">{t.name}</div>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-300">{t.description}</p>
                   </div>

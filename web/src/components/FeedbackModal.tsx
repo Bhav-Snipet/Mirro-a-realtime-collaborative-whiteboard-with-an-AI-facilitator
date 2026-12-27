@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { MessageSquarePlus, Camera, Upload, X, Trash2, Send, Bug, Heart, Lightbulb, Shield } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
@@ -16,6 +17,8 @@ const PREDICTED_AREAS = [
 ];
 
 export function FeedbackLauncher() {
+  const location = useLocation();
+  const onBoard = location.pathname.startsWith('/boards/');
   const [open, setOpen] = useState(false);
   const [hiddenForCapture, setHiddenForCapture] = useState(false);
   const [category, setCategory] = useState<string>('BUG_REPORT');
@@ -139,8 +142,8 @@ export function FeedbackLauncher() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`fixed z-40 flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-slate-900/95 px-3.5 py-2 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur transition hover:scale-105 hover:border-cyan-300 ${
-          window.location.pathname.startsWith('/boards/') ? 'bottom-16 left-3' : 'bottom-4 left-4'
+        className={`fixed z-40 flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-slate-900/95 px-3 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur transition hover:scale-105 hover:border-cyan-300 ${
+          onBoard ? 'bottom-3 left-[192px]' : 'bottom-4 left-4'
         }`}
       >
         <MessageSquarePlus className="h-3.5 w-3.5" /> Feedback / Report

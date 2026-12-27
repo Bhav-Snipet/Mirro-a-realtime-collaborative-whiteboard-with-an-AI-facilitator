@@ -89,7 +89,17 @@ erDiagram
 
 ---
 
-## 4. Security & Trade-Offs
+## 4. Security, Encryption & Firewall Layer
+
+- **Authentication & Passwords:** `BCryptPasswordEncoder(12)` (OWASP cost 12) + `HS256` JWT bearer tokens + **5-attempt / 15-minute brute-force lockout** + strict client & server signup validations (safe name regex, email normalization, reserved domain blocking, strong password policy).
+- **Encryption at Rest:** `AesGcmCryptoService` uses authenticated **`AES-256-GCM`** with a random 96-bit IV per value to encrypt sensitive audit metadata (`dev_audit_logs.details`) in PostgreSQL (Flyway `V6`).
+- **Application Firewall:** `SecurityHeadersFilter` attaches OWASP headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy`, `Referrer-Policy`, `Permissions-Policy: microphone=(self)`) and `RateLimitFilter` enforces sliding-window IP limits (`30 auth/min`, `600 api/min` → `429`).
+- **Developer Observatory Access:** `/dev` is gated behind `POST /api/dev/login` (`is_developer = true` BCrypt-12 account, env-configurable via `DEV_LOGIN_EMAIL` / `DEV_LOGIN_PASSWORD`), displaying active security posture and decrypted audit logs.
+- **Database Schema (`V1–V6`):** Managed exclusively by Flyway inside `api`, adding `V6__security_developer_role.sql` for developer login, lockout tracking, and encrypted audit flags.
+
+---
+
+## 5. Trade-Offs
 
 | Decision | Benefit | Trade-off |
 | :--- | :--- | :--- |

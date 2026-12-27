@@ -60,7 +60,7 @@ There are no hardcoded admin passwords in production. Sign-up is open with no em
 1. Register account **A** (`owner@test.com`) in a normal browser window. A starter workspace and board are provisioned automatically.
 2. Register **B** (`editor@test.com`), **C** (`commenter@test.com`), and **D** (`viewer@test.com`) in incognito/other browser windows.
 3. As **A**, invite them from the **Workspace Members** panel — or click **Share** inside any board to generate a role-scoped share link.
-4. Visit **`/dev`** (or click the floating **Dev Mode** button in the bottom-right corner) to inspect live service latency, cluster health, Redis status, pending `yjs_updates`, and test the Eval Hook playground.
+4. Visit **`/dev`** (or click **Dev Mode** → **Dev Observatory**). Unlock with the local seeded developer account (`dev@mirro.local` / `MirroDev@2026`, BCrypt cost-12 hashed in PostgreSQL; override via `DEV_LOGIN_EMAIL` / `DEV_LOGIN_PASSWORD`) to inspect live latency, security/firewall posture, decrypted `AES-256-GCM` audit logs, cluster health, and the Eval Hook playground.
 
 ### Automated Evaluation Hooks (`EVAL_MODE=true`)
 Enabled via `EVAL_MODE=true` (returns `404` when disabled):
@@ -112,8 +112,10 @@ curl -X PATCH http://localhost:3000/api/boards/{board_id}/objects/{id} \
 | **Sync (`sync/`)** | `model.test.ts` (4) + `server-concurrency.test.ts` (10 concurrent WS editors + 40 parallel REST writes + viewer write drop + idempotent AI job) | **5 passed** |
 | **AI Worker (`worker/`)** | `OfflineAiEngineTests` (4) + `GeminiLlmClientTests` (2, local HTTP stub + prompt-injection delimiter check) | **6 passed** |
 | **Web (`web/`)** | `board.test.ts` (luminance contrast, SVG XSS escaping, bounds/templates) + `tsc --noEmit` + Vite build | **3 passed** |
-| **Core API (`api/`)** | `AuthAndRbacTests`, `CommentsAndAiTests`, `EvalHooksAndObjectsTests` | **3 suites passed** |
+| **Core API (`api/`)** | `AuthAndRbacTests`, `CommentsAndAiTests`, `EvalHooksAndObjectsTests`, `SecurityFirewallTests` (AES-256-GCM, OWASP headers, validations, dev login) | **6 passed** |
+| **Security & Gateway Simulation** | `scripts/security-audit.mjs` (headers, rate limits, unauth 401, forged JWT, XSS/SQLi probes, RBAC 403, anti-enum 404, share revoke, internal key) | **24 / 24 passed** |
 | **Live Full-Stack Smoke** | `scripts/smoke-eval.mjs` + `scripts/smoke-full.mjs` (eval session, 20 concurrent POSTs, viewer 403, PATCH, live AI diagram & critique, telemetry) | **All passed** |
+| **CI Pipeline** | `.github/workflows/ci.yml` runs `api`, `worker`, `sync`, and `web` tests/builds on every push & PR | **Configured** |
 
 ```bash
 # Run suites individually

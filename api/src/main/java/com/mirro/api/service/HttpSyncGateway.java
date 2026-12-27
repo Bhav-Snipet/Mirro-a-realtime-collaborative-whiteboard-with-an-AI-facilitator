@@ -188,6 +188,28 @@ public class HttpSyncGateway implements SyncGateway {
     }
 
     @Override
+    public Map<String, Object> applyAiPlan(UUID boardId, UUID jobId, UUID userId, String kind, String engine, List<Map<String, Object>> ops) {
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("jobId", jobId.toString());
+            body.put("userId", userId.toString());
+            body.put("kind", kind);
+            body.put("engine", engine);
+            body.put("ops", ops);
+            return client.post()
+                    .uri("/internal/boards/{id}/apply-ai-plan", boardId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+        } catch (RestClientResponseException ex) {
+            throw translate(ex);
+        } catch (Exception ex) {
+            throw ApiException.unavailable("Unable to apply AI plan on sync server");
+        }
+    }
+
+    @Override
     public List<Map<String, Object>> probeClusterHealth() {
         List<Map<String, Object>> results = new ArrayList<>();
         for (String url : props.getSync().getPeerUrlList()) {

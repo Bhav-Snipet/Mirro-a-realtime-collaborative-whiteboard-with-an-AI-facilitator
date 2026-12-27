@@ -14,6 +14,7 @@ public interface SyncGateway {
     Map<String, Object> restoreSnapshot(UUID boardId, UUID snapshotId, UUID userId);
     Map<String, Object> previewSnapshot(UUID boardId, UUID snapshotId);
     Map<String, Object> compactBoard(UUID boardId);
+    Map<String, Object> applyAiPlan(UUID boardId, UUID jobId, UUID userId, String kind, String engine, List<Map<String, Object>> ops);
     List<Map<String, Object>> probeClusterHealth();
 }
 

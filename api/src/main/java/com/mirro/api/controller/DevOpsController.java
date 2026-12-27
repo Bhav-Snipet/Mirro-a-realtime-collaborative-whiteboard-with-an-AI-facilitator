@@ -90,6 +90,68 @@ public class DevOpsController {
     }
 
     /**
+     * Live CRDT persistence inspector for the Dev Observatory:
+     * pending append-only yjs_updates rows, latest compaction snapshot size/count,
+     * user-visible version count, and exact-once ai_applied_jobs count per board.
+     */
+    @GetMapping("/crdt-stats")
+    public Map<String, Object> crdtStats() {
+        requireDeveloper();
+        List<Map<String, Object>> boards = jdbc.queryForList("""
+                SELECT
+                    b.id,
+                    b.title,
+                    b.updated_at AS "updatedAt",
+                    (SELECT COUNT(*) FROM yjs_updates u WHERE u.board_id = b.id) AS "pendingUpdates",
+                    (SELECT COUNT(*) FROM yjs_snapshots s WHERE s.board_id = b.id AND s.kind = 'compaction') AS "compactionCount",
+                    (SELECT COUNT(*) FROM yjs_snapshots s WHERE s.board_id = b.id AND s.kind = 'version') AS "versionCount",
+                    (SELECT COALESCE(octet_length(s.state_bytes), 0) FROM yjs_snapshots s
+                        WHERE s.board_id = b.id AND s.kind = 'compaction'
+                        ORDER BY s.created_at DESC LIMIT 1) AS "latestSnapshotBytes",
+                    (SELECT COALESCE(s.object_count, 0) FROM yjs_snapshots s
+                        WHERE s.board_id = b.id AND s.kind = 'compaction'
+                        ORDER BY s.created_at DESC LIMIT 1) AS "latestSnapshotObjects",
+                    (SELECT s.created_at FROM yjs_snapshots s
+                        WHERE s.board_id = b.id AND s.kind = 'compaction'
+                        ORDER BY s.created_at DESC LIMIT 1) AS "latestSnapshotAt",
+                    (SELECT COUNT(*) FROM ai_applied_jobs a WHERE a.board_id = b.id) AS "aiBatchCount"
+                FROM boards b
+                ORDER BY "pendingUpdates" DESC, b.updated_at DESC
+                LIMIT 25
+                """);
+
+        long totalPending = 0L;
+        long totalSnapshotBytes = 0L;
+        long totalAiBatches = 0L;
+        for (Map<String, Object> row : boards) {
+            totalPending += toLong(row.get("pendingUpdates"));
+            totalSnapshotBytes += toLong(row.get("latestSnapshotBytes"));
+            totalAiBatches += toLong(row.get("aiBatchCount"));
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("totalBoardsShown", boards.size());
+        out.put("totalPendingUpdates", totalPending);
+        out.put("totalSnapshotBytes", totalSnapshotBytes);
+        out.put("totalAiBatches", totalAiBatches);
+        out.put("boards", boards);
+        out.put("checkedAt", Instant.now().toString());
+        return out;
+    }
+
+    @PostMapping("/boards/{boardId}/compact")
+    public Map<String, Object> compactBoardAsDev(@PathVariable UUID boardId) {
+        User dev = requireDeveloper();
+        Map<String, Object> result = syncGateway.compactBoard(boardId);
+        auditService.record(dev.getId(), "FORCE_COMPACT", boardId, "Manual advisory-locked compaction triggered via Dev Observatory");
+        return result;
+    }
+
+    private long toLong(Object v) {
+        return v instanceof Number n ? n.longValue() : 0L;
+    }
+
+    /**
      * Real live website services integrity suite — executes authentic DB, schema, sync,
      * crypto, BCrypt, AI queue, and feedback checks and returns exact latency metrics.
      */

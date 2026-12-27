@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowLeft, Database, Cpu, RefreshCw, Terminal, Zap, Play,
   ShieldCheck, Lock, KeyRound, LogOut, Wrench, Users, CheckCircle2,
-  XCircle, MessageSquareWarning, Ban, Unlock,
+  XCircle, MessageSquareWarning, Ban, Unlock, Layers, Minimize2, ExternalLink,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AmbientSpotlight } from '@/components/AmbientSpotlight';
 import { api } from '@/lib/api';
 
-type DevTab = 'overview' | 'lifecycle' | 'users' | 'integrity' | 'feedback';
+type DevTab = 'overview' | 'crdt' | 'lifecycle' | 'users' | 'integrity' | 'feedback';
 
 const LIFECYCLE_MODES = [
   { id: 'ACTIVE', label: 'Online (Active)', desc: 'Normal public & team access', color: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200' },
@@ -23,17 +23,27 @@ const LIFECYCLE_MODES = [
 
 export function DevObservatoryPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [unlocked, setUnlocked] = useState<boolean>(() => Boolean(localStorage.getItem('mirro_dev_token')));
   const [devEmail, setDevEmail] = useState('dev@mirro.local');
   const [devPwd, setDevPwd] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
-  const [tab, setTab] = useState<DevTab>('overview');
+  const initialTab = searchParams.get('tab');
+  const [tab, setTab] = useState<DevTab>(
+    initialTab === 'crdt' || initialTab === 'lifecycle' || initialTab === 'users' || initialTab === 'integrity' || initialTab === 'feedback'
+      ? initialTab
+      : 'overview'
+  );
 
   const [telemetry, setTelemetry] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [evalSession, setEvalSession] = useState<any>(null);
   const [evalOut, setEvalOut] = useState<string>('');
   const [busyEval, setBusyEval] = useState(false);
+
+  // CRDT & storage inspector state
+  const [crdtStats, setCrdtStats] = useState<any>(null);
+  const [compactingId, setCompactingId] = useState<string | null>(null);
 
   // Lifecycle state
   const [lifecycle, setLifecycle] = useState<any>({ mode: 'ACTIVE', publicTitle: '', publicMessage: '', resumeEstimate: '' });
@@ -105,12 +115,63 @@ export function DevObservatoryPage() {
     if (res?.data?.reports) setReports(res.data.reports);
   };
 
+  const loadCrdtStats = async () => {
+    const res = await api.get('/dev/crdt-stats', { headers: devAuthHeaders() }).catch(() => null);
+    if (res?.data) setCrdtStats(res.data);
+  };
+
+  const compactBoard = async (boardId: string, title: string) => {
+    setCompactingId(boardId);
+    try {
+      const res = await api.post(`/dev/boards/${boardId}/compact`, {}, { headers: devAuthHeaders() });
+      toast.success(`Compacted "${title}" (${res.data?.compactedRows ?? 0} updates folded)`);
+      void loadCrdtStats();
+      void loadTelemetry(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Compaction failed (ensure sync server is running)');
+    } finally {
+      setCompactingId(null);
+    }
+  };
+
+  const openAsRole = async (role: 'owner' | 'editor' | 'commenter' | 'viewer') => {
+    let session = evalSession;
+    if (!session?.board_id) {
+      setBusyEval(true);
+      try {
+        const res = await api.post('/eval/session');
+        session = res.data;
+        setEvalSession(session);
+        setEvalOut(JSON.stringify(session, null, 2));
+      } catch {
+        toast.error('EVAL_MODE must be true to launch role perspective switcher');
+        setBusyEval(false);
+        return;
+      } finally {
+        setBusyEval(false);
+      }
+    }
+    const tokenKey = `${role}_token`;
+    const roleToken = session[tokenKey];
+    if (!roleToken) return;
+    localStorage.setItem('mirro_token', roleToken);
+    localStorage.setItem('mirro_user', JSON.stringify({
+      id: `eval-${role}`,
+      email: `${role}@eval.mirro.local`,
+      displayName: `Eval ${role[0].toUpperCase()}${role.slice(1)}`,
+      avatarColor: role === 'owner' ? '#6366F1' : role === 'editor' ? '#10B981' : role === 'commenter' ? '#F59E0B' : '#94A3B8',
+    }));
+    toast.success(`Switching perspective to ${role.toUpperCase()}`);
+    window.location.href = `/boards/${session.board_id}`;
+  };
+
   useEffect(() => {
     if (!unlocked) return;
     void loadTelemetry(false);
     void loadLifecycle();
     void loadUsers();
     void loadFeedback();
+    void loadCrdtStats();
     const id = window.setInterval(() => void loadTelemetry(false), 7000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -275,7 +336,7 @@ export function DevObservatoryPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => { void loadTelemetry(true); void loadUsers(); void loadFeedback(); void loadLifecycle(); }} className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-white hover:border-indigo-400">
+            <button type="button" onClick={() => { void loadTelemetry(true); void loadUsers(); void loadFeedback(); void loadLifecycle(); void loadCrdtStats(); }} className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-white hover:border-indigo-400">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <button type="button" onClick={lockDevSlide} className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25">
@@ -288,6 +349,7 @@ export function DevObservatoryPage() {
         <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3">
           {[
             { id: 'overview', label: 'Overview & Security', icon: Activity },
+            { id: 'crdt', label: 'CRDT & Roles', icon: Layers },
             { id: 'lifecycle', label: 'Maintenance & Updates', icon: Wrench },
             { id: 'users', label: `Users (${users.length})`, icon: Users },
             { id: 'integrity', label: 'Integrity Tests', icon: ShieldCheck },
@@ -394,7 +456,122 @@ export function DevObservatoryPage() {
           </div>
         )}
 
-        {/* TAB 2: Heaven4-Style Maintenance, Updates & Lifecycle Control */}
+        {/* TAB 2: CRDT & Storage Inspector + One-Click Role Perspective Switcher */}
+        {tab === 'crdt' && (
+          <div className="mt-6 space-y-5">
+            <div className="glass-panel rounded-2xl p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-bold text-white">One-Click Role Perspective Switcher</h2>
+                  <p className="text-xs text-slate-300">
+                    Jump into the same live evaluation board as <strong className="text-indigo-300">Owner</strong>, <strong className="text-emerald-300">Editor</strong>, <strong className="text-amber-300">Commenter</strong>, or <strong className="text-slate-200">Viewer</strong> to verify server-enforced RBAC live.
+                  </p>
+                </div>
+                {evalSession?.board_id && (
+                  <span className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 font-mono text-[10px] text-indigo-200">
+                    Session Board: {String(evalSession.board_id).slice(0, 8)}…
+                  </span>
+                )}
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { role: 'owner' as const, label: 'Owner View', desc: 'Full board, share links & history restore', cls: 'border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200' },
+                  { role: 'editor' as const, label: 'Editor View', desc: 'Create/edit objects, AI & comments', cls: 'border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200' },
+                  { role: 'commenter' as const, label: 'Commenter View', desc: 'Read canvas, post comments & mentions', cls: 'border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200' },
+                  { role: 'viewer' as const, label: 'Viewer View', desc: 'Read-only (writes dropped server-side)', cls: 'border-slate-500/40 bg-slate-700/30 hover:bg-slate-700/50 text-slate-100' },
+                ].map((item) => (
+                  <button
+                    key={item.role}
+                    type="button"
+                    disabled={busyEval}
+                    onClick={() => void openAsRole(item.role)}
+                    className={`rounded-xl border p-3.5 text-left transition ${item.cls} disabled:opacity-50`}
+                  >
+                    <div className="flex items-center justify-between font-display text-xs font-bold text-white">
+                      {item.label} <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                    </div>
+                    <div className="mt-1 text-[11px] opacity-85">{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="glass-panel rounded-2xl p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-bold text-white">CRDT Log &amp; Snapshot Compaction Inspector</h2>
+                  <p className="text-xs text-slate-300">
+                    Pending updates are folded into a single <code className="font-mono">compaction</code> snapshot using <code className="font-mono">pg_advisory_xact_lock</code> directly from Postgres.
+                  </p>
+                </div>
+                <button type="button" onClick={() => void loadCrdtStats()} className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:border-cyan-400">
+                  <RefreshCw className="h-3.5 w-3.5" /> Refresh Stats
+                </button>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 font-mono text-xs sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-900/80 p-3">
+                  <div className="text-[10px] text-slate-400">Pending yjs_updates Rows</div>
+                  <div className="mt-1 text-lg font-bold text-amber-300">{crdtStats?.totalPendingUpdates ?? 0}</div>
+                </div>
+                <div className="rounded-xl bg-slate-900/80 p-3">
+                  <div className="text-[10px] text-slate-400">Total Compaction Bytes</div>
+                  <div className="mt-1 text-lg font-bold text-cyan-300">{((crdtStats?.totalSnapshotBytes ?? 0) / 1024).toFixed(1)} KB</div>
+                </div>
+                <div className="rounded-xl bg-slate-900/80 p-3">
+                  <div className="text-[10px] text-slate-400">Exact-Once AI Batches</div>
+                  <div className="mt-1 text-lg font-bold text-violet-300">{crdtStats?.totalAiBatches ?? 0}</div>
+                </div>
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left font-mono text-[11px]">
+                  <thead className="border-b border-slate-800 text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-3">Board</th>
+                      <th className="px-3 py-2">Pending</th>
+                      <th className="px-3 py-2">Snapshot</th>
+                      <th className="px-3 py-2">Objects</th>
+                      <th className="px-3 py-2">Versions</th>
+                      <th className="px-3 py-2">AI Batches</th>
+                      <th className="py-2 pl-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {(crdtStats?.boards || []).map((b: any) => (
+                      <tr key={b.id} className="hover:bg-slate-800/40">
+                        <td className="py-2.5 pr-3">
+                          <div className="font-sans text-xs font-semibold text-white">{b.title}</div>
+                          <div className="text-[10px] text-slate-400">{String(b.id).slice(0, 8)}…</div>
+                        </td>
+                        <td className="px-3 py-2 text-amber-300">{b.pendingUpdates}</td>
+                        <td className="px-3 py-2 text-cyan-300">{(Number(b.latestSnapshotBytes || 0) / 1024).toFixed(1)} KB ({b.compactionCount})</td>
+                        <td className="px-3 py-2 text-slate-200">{b.latestSnapshotObjects}</td>
+                        <td className="px-3 py-2 text-slate-200">{b.versionCount}</td>
+                        <td className="px-3 py-2 text-violet-300">{b.aiBatchCount}</td>
+                        <td className="py-2 pl-3 text-right">
+                          <button
+                            type="button"
+                            disabled={compactingId === b.id}
+                            onClick={() => void compactBoard(b.id, b.title)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-bold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-45"
+                          >
+                            <Minimize2 className="h-3 w-3" /> {compactingId === b.id ? 'Compacting…' : 'Compact Now'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {(!crdtStats?.boards || crdtStats.boards.length === 0) && (
+                      <tr><td colSpan={7} className="py-6 text-center text-slate-400">No boards persisted yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: Heaven4-Style Maintenance, Updates & Lifecycle Control */}
         {tab === 'lifecycle' && (
           <div className="mt-6 space-y-4">
             <div className="glass-panel rounded-2xl p-5">

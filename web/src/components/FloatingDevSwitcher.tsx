@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Code2, Activity, Terminal, ArrowRight, X, Sparkles } from 'lucide-react';
+import { Code2, Activity, Terminal, ArrowRight, X, Sparkles, Layers } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 /**
@@ -42,6 +42,17 @@ export function FloatingDevSwitcher() {
               className="flex w-full items-center justify-between rounded-xl bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
             >
               <span className="flex items-center gap-2"><Activity className="h-3.5 w-3.5" /> Dev Observatory</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate('/dev?tab=crdt');
+              }}
+              className="mt-1.5 flex w-full items-center justify-between rounded-xl bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+            >
+              <span className="flex items-center gap-2"><Layers className="h-3.5 w-3.5" /> CRDT &amp; Role Switcher</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
             <button

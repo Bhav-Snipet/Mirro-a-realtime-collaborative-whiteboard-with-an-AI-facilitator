@@ -51,7 +51,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/docs/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/api/eval/**").permitAll()
-                        .requestMatchers("/api/dev/health").permitAll()
+                        .requestMatchers("/api/dev/health", "/api/dev/telemetry").permitAll()
                         .requestMatchers("/internal/**").hasAuthority("ROLE_INTERNAL")
                         .anyRequest().authenticated()
                 )

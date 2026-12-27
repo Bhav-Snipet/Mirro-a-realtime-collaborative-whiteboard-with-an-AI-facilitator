@@ -18,7 +18,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err?.response?.status === 401 && !window.location.pathname.startsWith('/login')) {
+    const path = window.location.pathname;
+    if (err?.response?.status === 401 && !path.startsWith('/login') && !path.startsWith('/dev')) {
       localStorage.removeItem('mirro_token');
       localStorage.removeItem('mirro_user');
     }

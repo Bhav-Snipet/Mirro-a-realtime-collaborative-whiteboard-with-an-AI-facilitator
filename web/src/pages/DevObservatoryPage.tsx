@@ -18,21 +18,23 @@ export function DevObservatoryPage() {
   const [evalOut, setEvalOut] = useState<string>('');
   const [busyEval, setBusyEval] = useState(false);
 
-  const loadTelemetry = async () => {
+  const loadTelemetry = async (showErrorToast = false) => {
     setLoading(true);
     try {
       const res = await api.get('/dev/telemetry');
       setTelemetry(res.data);
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Could not reach API telemetry');
+      if (showErrorToast) {
+        toast.error(err?.response?.data?.error || 'Could not reach API telemetry');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadTelemetry();
-    const id = window.setInterval(() => void loadTelemetry(), 6000);
+    void loadTelemetry(false);
+    const id = window.setInterval(() => void loadTelemetry(false), 6000);
     return () => clearInterval(id);
   }, []);
 
@@ -99,7 +101,7 @@ export function DevObservatoryPage() {
           </div>
           <button
             type="button"
-            onClick={() => void loadTelemetry()}
+            onClick={() => void loadTelemetry(true)}
             className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-white hover:border-indigo-400"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -211,6 +213,18 @@ export function DevObservatoryPage() {
               >
                 POST Live CRDT Sticky
               </button>
+              {evalSession?.board_id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.setItem('mirro_token', evalSession.owner_token);
+                    window.location.href = `/boards/${evalSession.board_id}`;
+                  }}
+                  className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  Open Eval Board →
+                </button>
+              )}
             </div>
             <pre className="mt-3 max-h-44 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[10px] text-emerald-300">
               {evalOut || '// Click "Create Eval Session" to test live'}
